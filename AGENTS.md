@@ -43,6 +43,7 @@ In a checkout, `kb/` is the sample KB the dev server opens: two spaces on quantu
 - Keep no real pages there.
 - The server refuses the KB an installed crescent on the same computer uses (`KB25_DEV_REAL_KB=1` overrides that), and `dev:reset` deletes only a KB it made itself.
 - To change the sample, edit `app/dev/seed/`. `src/dev-kb.test.ts` checks that every link, section anchor, image, label and note in it resolves.
+- What people get is another space: `app/examples/quantum-field-theory/`, the example space crescent copies into a knowledge base that has no spaces the first time it opens it (`src/example-space.ts`), and which a release ships. `src/example-space.test.ts` checks its links, anchors, files, labels, notes and math the same way.
 
 ## Security & configuration
 
