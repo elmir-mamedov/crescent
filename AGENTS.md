@@ -20,6 +20,8 @@ crescent is a lean Markdown knowledge-base viewer. The app and its package files
 - `mcp.ts` is the MCP server. `read-me.ts` is the guide its `read_me` tool returns, and `math-normalize.ts` puts the math of the pages it writes into one form.
 - The chat drawer runs the person's own Claude Code or Codex: `chat.ts`, `chat-store.ts`, and the engines in `agent-cli.ts`, `claude-cli.ts` and `codex-cli.ts`.
 - `telemetry.ts` is the opt-in anonymous usage report, and `feedback.ts` sends reports to the developer. `update.ts` and `update-messages.ts` are the in-app updates.
+- `guide.ts` and `server/guide.ts` show the getting-started guide, the pages in `app/guide/`, read-only at `/_guide`, where Help links. It ships with the release and is never copied into a knowledge base. When a change to crescent makes the guide wrong, update the guide in the same change.
+- `onboarding.ts` and `views/onboarding.ts` are onboarding: short walks around a page, in parts of at most four stops. The first part starts on the example space at first launch, and the rest wait on the Onboarding checklist.
 
 Outside `app/src/` are:
 

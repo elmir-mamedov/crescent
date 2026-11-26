@@ -77,6 +77,13 @@ later, or Windows 10 or 11 with the Microsoft Edge WebView2 Runtime, which
 comes with Edge; without WebView2, crescent opens in your default browser
 instead and quits with the power button.
 
+**Getting started.** On first launch, a short animated walk around the
+example space shows how to find your way. The rest of onboarding comes in a
+few more short parts, which the **Onboarding checklist** in the top-right
+corner starts whenever you like. **Help**, in the top-right corner, opens the
+checklist again and has a short guide to crescent, read-only and up to date
+with each version.
+
 **Writing pages.** Create a space from the spaces page, then add pages and
 folders from the sidebar. **Edit** opens a page's Markdown. Saved changes are
 committed to the space's git repository, so earlier versions stay available.

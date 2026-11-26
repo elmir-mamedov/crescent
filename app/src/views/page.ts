@@ -10,6 +10,7 @@ import { renderHead } from "./head.js";
 import { escapeHtml, slugPath } from "./html.js";
 import { labelChips } from "./labels.js";
 import { NOTES_SCRIPT } from "./notes.js";
+import { ONBOARDING_DEMOS, ONBOARDING_SCRIPT } from "./onboarding.js";
 import { DOWNLOAD_MENU_SCRIPT, downloadMenu, PRINT_SCRIPT } from "./print.js";
 import { SIDEBAR_RENDER_HOLD, sidebarHtml } from "./sidebar.js";
 import { tabStrip } from "./tabs.js";
@@ -238,6 +239,8 @@ ${notesData ? `<script>${NOTES_SCRIPT}</script>` : ""}
 ${hasDiagram || v.contentHtml.includes("<img ") ? DIAGRAM_VIEWER : ""}
 ${hasDiagram ? MERMAID_SCRIPT : ""}
 ${v.contentHtml.includes('class="widget-frame"') ? `<script>${WIDGETS_SCRIPT}</script>` : ""}
+${ONBOARDING_DEMOS}
+<script>${ONBOARDING_SCRIPT}</script>
 </body>
 </html>`;
 }
