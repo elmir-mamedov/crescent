@@ -162,9 +162,12 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: ServerContex
       .send(createReadStream(file));
   });
 
-  // A turn as it happens: what it has said so far, then the rest live, ending
-  // with a `done` event. With nothing running it is `done` at once, so a page
-  // that reconnects after the turn ended (or after a restart) knows to reload.
+  // A turn as it happens: what it has said so far, then a `live` event, then
+  // the rest as it comes, ending with a `done` event. The drawer draws a thread
+  // it is loading out of sight until `live`, so the turn so far shows in one
+  // step rather than piece by piece. With nothing running it is `done` at once,
+  // so a page that reconnects after the turn ended (or after a restart) knows
+  // to reload.
   app.get("/_chat/threads/:id/events", async (req, reply) => {
     reply.hijack();
     reply.raw.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
@@ -172,7 +175,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: ServerContex
     // Finished messages are rendered before they go out; the chain keeps the
     // events in the order they happened.
     let queue: Promise<void> = Promise.resolve();
-    const send = (event: RunEvent) => {
+    const send = (event: RunEvent | { type: "live" }) => {
       queue = queue.then(async () => {
         let out: unknown = event;
         if (event.type === "user" || event.type === "message") {
@@ -183,9 +186,12 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: ServerContex
         if (event.type === "done") reply.raw.end();
       });
     };
+    // subscribe() hands over what was said so far before it returns, so
+    // `live` follows all of it in the chain, and comes before anything later.
     const unsubscribe = chat.subscribe(chatThreadId(req), send);
-    if (!unsubscribe) send({ type: "done" });
-    else reply.raw.on("close", unsubscribe);
+    if (!unsubscribe) return send({ type: "done" });
+    send({ type: "live" });
+    reply.raw.on("close", unsubscribe);
   });
 
   app.post("/_chat/threads/:id/stop", async (req, reply) => {

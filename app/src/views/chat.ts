@@ -16,7 +16,8 @@ export const CHAT_BUTTON = `<button type="button" class="chat-button" data-chat-
  * The chat drawer, on every page with the corner. `slug` is the page being
  * viewed, sent with each message so "this page" means something to Claude.
  * The drawer starts hidden; CHAT_SCRIPT opens it before first paint when it
- * was open on the last page, so moving between pages does not make it jump.
+ * was open on the last page, showing what it showed there, so moving between
+ * pages neither makes it jump nor blanks it while the server answers.
  * Images go with a message from the paperclip under the box, or dropped
  * anywhere on the drawer.
  */
@@ -70,10 +71,16 @@ export function chatDrawer(slug: string): string {
 /**
  * The drawer's behaviour. A turn runs on the server (chat.ts), so this only
  * shows threads and follows a turn's event stream: a page that loads mid-turn
- * shows the thread so far, then attaches to the stream, which replays the turn
+ * draws the thread so far, then attaches to the stream, which replays the turn
  * from its question. Server text goes in as text. A reply is the one piece of
  * HTML: the server rendered it from Markdown with raw HTML off, and it is
  * parsed with DOMParser, whose documents never run scripts, then moved in.
+ *
+ * Every view is a page load of its own, and a drawer that waited on the server
+ * came up empty on each one, then filled in (feedback #102). So each page keeps
+ * what its drawer shows as it goes (keepView), the next one draws that before
+ * its first paint (restoreView), and the thread as the server has it then
+ * takes its place in one step (settle), changing only what has changed.
  *
  * An attached image is sent as it is, for the agent to put on a page, along
  * with a smaller JPEG drawn from it here, which is what the model is shown:
@@ -173,6 +180,12 @@ export const CHAT_SCRIPT = `
   let streaming = null;
   let busy = false;
   let loaded = false;
+  // Counts the loads of a thread, so that only the last one asked for is drawn.
+  let loads = 0;
+  // The thread the log shows (null for a new chat), and where its messages
+  // go: a node, the log or one out of sight, with the messages drawn in it.
+  let shownThread = null;
+  let pane = { node: log, messages: [] };
   // Every engine and its state, from /_chat/status; and the open thread's
   // engine, or null while the chat is new and its engine can still be picked.
   let engines = [];
@@ -411,8 +424,12 @@ export const CHAT_SCRIPT = `
     return card;
   }
 
-  function renderMessage(message) {
-    log.querySelector(".chat-empty")?.remove();
+  // Draw a message at the end of \`into\` (the log, unless a thread is being
+  // drawn out of sight), counted among the messages drawn there.
+  function renderMessage(message, into = pane) {
+    const node = into.node;
+    into.messages.push(message);
+    node.querySelector(".chat-empty")?.remove();
     if (message.role === "user") {
       const bubble = el("div", "chat-msg chat-user");
       if (message.forcePages) bubble.append(el("span", "chat-tag", "Write to KB"));
@@ -433,15 +450,15 @@ export const CHAT_SCRIPT = `
         bubble.append(row);
       }
       if (message.text) bubble.append(el("div", "chat-user-text", message.text));
-      log.append(bubble);
+      node.append(bubble);
     } else if (message.role === "assistant") {
       const reply = el("div", "chat-msg chat-assistant prose");
       reply.append(...new DOMParser().parseFromString(message.html, "text/html").body.childNodes);
-      log.append(reply);
+      node.append(reply);
     } else if (message.role === "report") {
-      log.append(reportCard(message.changes));
+      node.append(reportCard(message.changes));
     } else if (message.role === "error") {
-      log.append(el("div", "chat-msg chat-error", message.text));
+      node.append(el("div", "chat-msg chat-error", message.text));
     }
   }
 
@@ -451,12 +468,34 @@ export const CHAT_SCRIPT = `
     streaming = null;
   }
 
+  // Put a thread drawn out of sight in the log, in place of what it shows, in
+  // one step: the same thread as the last page left it changes only where the
+  // two differ, and stays where it was being read; another opens at its end.
+  function settle(next) {
+    const keep = next.thread === shownThread && !nearBottom() ? log.scrollTop : null;
+    log.replaceChildren(next.node);
+    pane = { node: log, messages: next.messages };
+    shownThread = next.thread;
+    if (!log.childElementCount) showEmpty();
+    if (keep === null) scrollDown();
+    else log.scrollTop = keep;
+  }
+
   // Follow the running turn. Its stream replays the turn from its question,
-  // so whoever attaches mid-turn sees all of it.
-  function attach() {
+  // so whoever attaches mid-turn sees all of it. Attached to load a thread,
+  // it draws the replay out of sight into \`next\`, which holds the rest of the
+  // thread, and settles it once the stream says it has caught up ("live"):
+  // drawn in the log as it came, the turn so far blinked out and back in.
+  function attach(next) {
     closeSource();
     setBusy(true);
-    setActivity("Thinking…");
+    let into = next || pane;
+    let pending = !!next;
+    const say = (text) => {
+      if (pending) next.activity = text;
+      else setActivity(text);
+    };
+    say("Thinking…");
     const es = new EventSource("/_chat/threads/" + threadId + "/events");
     source = es;
     let seen = false;
@@ -465,34 +504,43 @@ export const CHAT_SCRIPT = `
     es.onmessage = (e) => {
       let event;
       try { event = JSON.parse(e.data); } catch { return; }
-      const stick = nearBottom();
+      if (event.type === "live") {
+        if (!pending) return;
+        pending = false;
+        settle(next);
+        into = pane;
+        setActivity(next.activity);
+        return;
+      }
+      const stick = !pending && nearBottom();
       if (event.type === "done") {
         es.close();
         if (source === es) source = null;
         streaming = null;
         setBusy(false);
-        // Nothing seen, or the stream broke on the way (a restart): the
-        // thread as stored is the only account of the turn.
-        if (!seen || dropped) loadThread();
+        // Nothing seen, the stream broke on the way (a restart), or it ended
+        // before it caught up: the thread as stored is the only account of
+        // the turn.
+        if (!seen || dropped || pending) loadThread();
         return;
       }
       seen = true;
       if (event.type === "user") {
-        renderMessage(event.message);
+        renderMessage(event.message, into);
       } else if (event.type === "text") {
         if (!streaming) {
           streaming = el("div", "chat-msg chat-assistant chat-streaming");
-          log.append(streaming);
+          into.node.append(streaming);
         }
         streaming.textContent += event.text;
       } else if (event.type === "activity") {
-        setActivity(event.text);
+        say(event.text);
       } else if (event.type === "message") {
         if (event.message.role === "assistant" && streaming) {
           streaming.remove();
           streaming = null;
         }
-        renderMessage(event.message);
+        renderMessage(event.message, into);
       }
       if (stick) scrollDown();
     };
@@ -501,27 +549,32 @@ export const CHAT_SCRIPT = `
   async function loadThread() {
     closeSource();
     history.hidden = true;
+    const ticket = ++loads;
     const thread = threadId ? await getJson("/_chat/threads/" + threadId) : null;
+    // Another thread was asked for while this one loaded: that one is drawn.
+    if (ticket !== loads) return;
+    const next = { thread: null, node: document.createDocumentFragment(), messages: [], activity: "" };
     if (!thread) {
       threadId = null;
       threadEngine = null;
       saved.set("thread", null);
       titleEl.textContent = "New chat";
       renderEngines();
-      showEmpty();
+      settle(next);
       setBusy(false);
       return;
     }
+    next.thread = threadId;
     titleEl.textContent = thread.title;
     threadEngine = thread.engine;
     renderEngines();
-    log.replaceChildren();
     // A running turn's question is also the first thing its stream replays.
-    (thread.running ? thread.messages.slice(0, -1) : thread.messages).forEach(renderMessage);
-    if (!log.childElementCount) showEmpty();
-    if (thread.running) attach();
-    else setBusy(false);
-    scrollDown();
+    for (const message of thread.running ? thread.messages.slice(0, -1) : thread.messages) {
+      renderMessage(message, next);
+    }
+    if (thread.running) return attach(next);
+    settle(next);
+    setBusy(false);
   }
 
   async function start(fresh) {
@@ -535,10 +588,76 @@ export const CHAT_SCRIPT = `
     setup.hidden = true;
     form.hidden = false;
     log.hidden = false;
-    renderEngines();
-    if (!loaded) {
-      loaded = true;
-      await loadThread();
+    // The first time, the row under the box waits for the thread, which says
+    // which engine it is for: drawn before, it showed a new chat's switch.
+    if (loaded) return renderEngines();
+    loaded = true;
+    await loadThread();
+  }
+
+  // What the drawer shows, kept as each page goes, for the next to draw
+  // before its first paint. In sessionStorage, which this window alone reads,
+  // and only up to VIEW_LIMIT characters, well short of the quota the tabs'
+  // own state shares: a longer thread is drawn when the server sends it.
+  const VIEW_KEY = "kb25.chat.view";
+  const VIEW_LIMIT = 500000;
+
+  function keepView() {
+    // Not drawn on this page: what the last one kept still stands.
+    if (!engines.length) return;
+    const typing = log.querySelector(".chat-streaming");
+    const thread =
+      shownThread && shownThread === threadId
+        ? {
+            id: shownThread,
+            title: titleEl.textContent,
+            engine: threadEngine,
+            messages: pane.messages,
+            streaming: typing ? typing.textContent : "",
+            running: busy,
+            activity: activity.textContent,
+            // Null at the end of the log, where the next page opens it too.
+            scroll: nearBottom() ? null : log.scrollTop,
+          }
+        : null;
+    try {
+      const text = JSON.stringify({ engines, thread });
+      if (text.length > VIEW_LIMIT) sessionStorage.removeItem(VIEW_KEY);
+      else sessionStorage.setItem(VIEW_KEY, text);
+    } catch {
+      try { sessionStorage.removeItem(VIEW_KEY); } catch {}
+    }
+  }
+
+  // Draw what the last page kept, when it is of the chat this one opens. The
+  // thread the server sends replaces it (settle), so it only has to be right
+  // until then.
+  function restoreView() {
+    let view = null;
+    try { view = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null"); } catch {}
+    const thread = view && view.thread;
+    if (!view || (thread ? thread.id : null) !== threadId) return;
+    try {
+      if (!view.engines.some((engine) => engine.status.state === "ok")) return;
+      engines = view.engines;
+      threadEngine = thread ? thread.engine : null;
+      titleEl.textContent = thread ? thread.title : "New chat";
+      renderEngines();
+      const next = { thread: threadId, node: document.createDocumentFragment(), messages: [] };
+      if (thread) {
+        for (const message of thread.messages) renderMessage(message, next);
+        if (thread.streaming) next.node.append(el("div", "chat-msg chat-assistant chat-streaming", thread.streaming));
+      }
+      settle(next);
+      if (thread && typeof thread.scroll === "number") log.scrollTop = thread.scroll;
+      if (thread && thread.running) {
+        setBusy(true);
+        setActivity(thread.activity);
+      }
+    } catch {
+      // One this page cannot read (an older crescent kept it, say): the
+      // thread the server sends replaces whatever of it was drawn.
+      try { sessionStorage.removeItem(VIEW_KEY); } catch {}
     }
   }
 
@@ -650,6 +769,8 @@ export const CHAT_SCRIPT = `
     if (!threadId) {
       threadId = newId();
       saved.set("thread", threadId);
+      // The new chat the log shows is this thread from here on.
+      shownThread = threadId;
     }
     const engine = threadEngine || chosenEngine();
     const sending = attachments.slice();
@@ -826,16 +947,21 @@ export const CHAT_SCRIPT = `
     const open = drawer.hidden;
     setOpen(open);
     if (!open) return;
+    if (!engines.length) restoreView();
     start(true);
     input.focus();
   });
 
+  window.addEventListener("pagehide", keepView);
+
   setPages(saved.get("pages") === "1");
   input.value = saved.get("draft") || "";
   restoreImages();
-  // Before first paint, so a drawer that was open on the last page is simply there.
+  // Before first paint, so a drawer that was open on the last page is simply
+  // there, as that page left it.
   if (saved.get("open") === "1") {
     setOpen(true);
+    restoreView();
     start(false);
   }
 })();
