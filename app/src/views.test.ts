@@ -3327,6 +3327,28 @@ test("views: an unsent message, its images included, outlasts going to another p
   assert.match(script, /input\.value = "";\s*saved\.set\("draft", null\);\s*autosize\(\);\s*dropAttachments\(sending\);/);
 });
 
+test("views: the open chat comes back as the last page left it, and the server's thread replaces it in one step", () => {
+  const html = layout(pageView());
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  // Each page keeps what its drawer shows as it goes, up to a size that
+  // leaves the tabs' share of sessionStorage alone…
+  assert.match(script, /window\.addEventListener\("pagehide", keepView\)/);
+  assert.match(script, /const VIEW_KEY = "kb25\.chat\.view";/);
+  assert.match(script, /if \(text\.length > VIEW_LIMIT\) sessionStorage\.removeItem\(VIEW_KEY\);\s*else sessionStorage\.setItem\(VIEW_KEY, text\);/);
+  // …and the next draws it before its first paint, only for the chat it opens.
+  assert.match(script, /if \(saved\.get\("open"\) === "1"\) \{\s*setOpen\(true\);\s*restoreView\(\);\s*start\(false\);/);
+  assert.match(script, /if \(!view \|\| \(thread \? thread\.id : null\) !== threadId\) return;/);
+  // A loaded thread is drawn out of sight and put in the log at once, never
+  // by emptying the log first.
+  assert.match(script, /log\.replaceChildren\(next\.node\);/);
+  assert.doesNotMatch(script, /log\.replaceChildren\(\);/);
+  // A running turn's replay goes with it, until the stream says it is live.
+  assert.match(script, /if \(thread\.running\) return attach\(next\);/);
+  assert.match(script, /if \(event\.type === "live"\) \{\s*if \(!pending\) return;\s*pending = false;\s*settle\(next\);/);
+  // A thread asked for after another is not drawn over by the first.
+  assert.match(script, /if \(ticket !== loads\) return;/);
+});
+
 test("views: the page the chat is told about is escaped into its attribute", () => {
   const html = layout(pageView({ activeSlug: 'kb25/"><b>x' }));
   assert.match(html, /data-chat-slug="kb25\/&quot;&gt;&lt;b&gt;x"/);

@@ -517,6 +517,49 @@ test("a page that attaches mid-turn gets what was said so far, then the rest", a
   });
 });
 
+test("GET /_chat/threads/:id/events: what was said so far, then live, then the rest; done at once when idle", async () => {
+  const { default: Fastify } = await import("fastify");
+  const { Content } = await import("./content.js");
+  const { registerChatRoutes } = await import("./server/chat.js");
+  const kb = await makeTempKb();
+  const app = Fastify();
+  try {
+    let follow: ((event: RunEvent) => void) | null = null;
+    const chat = {
+      subscribe(id: string, listener: (event: RunEvent) => void) {
+        if (id !== ID) return null;
+        listener({ type: "user", message: { role: "user", text: "hi", at: "2026-11-29T10:00:00.000Z", forcePages: false } });
+        listener({ type: "text", text: "Part one. " });
+        follow = listener;
+        return () => {};
+      },
+    };
+    await registerChatRoutes(
+      app,
+      { content: new Content(kb.dir) } as unknown as Parameters<typeof registerChatRoutes>[1],
+      chat as unknown as Parameters<typeof registerChatRoutes>[2]
+    );
+    const types = (body: string) =>
+      body
+        .split("\n\n")
+        .filter((chunk) => chunk.startsWith("data: "))
+        .map((chunk) => (JSON.parse(chunk.slice("data: ".length)) as { type: string }).type);
+
+    const running = app.inject({ url: `/_chat/threads/${ID}/events` });
+    while (!follow) await new Promise((resolve) => setImmediate(resolve));
+    const later = follow as (event: RunEvent) => void;
+    later({ type: "text", text: "Part two." });
+    later({ type: "done" });
+    assert.deepEqual(types((await running).body), ["user", "text", "live", "text", "done"]);
+
+    const idle = await app.inject({ url: "/_chat/threads/9d1c2b3a-0000-4000-8000-000000000000/events" });
+    assert.deepEqual(types(idle.body), ["done"]);
+  } finally {
+    await app.close();
+    await kb.cleanup();
+  }
+});
+
 test("a second message while one is answering is refused", async () => {
   await withChat([{ events: [INIT], hold: true }], async ({ chat, fake }) => {
     await chat.send(ID, { text: "first", forcePages: false });
