@@ -161,7 +161,7 @@ const listening = (from) => () => {
   } catch {
     return false;
   }
-  return log.subarray(log.length >= from ? from : 0).toString("utf8").includes("KB25 window connected");
+  return log.subarray(log.length >= from ? from : 0).toString("utf8").includes("crescent window connected");
 };
 
 let mark = logSize();
