@@ -7,6 +7,7 @@ import { makeChatStore } from "./chat-store.js";
 import {
   CHAT_PROMPT,
   MAX_IMAGES,
+  activityLine,
   activityText,
   attachmentsBlock,
   contextBlock,
@@ -275,6 +276,101 @@ test("the activity line says what the turn is doing", () => {
   assert.equal(activityText("Unknown", {}), "Working…");
 });
 
+test("a call whose input is still arriving is named as far as it can be", () => {
+  assert.equal(activityText("WebSearch", {}), "Searching the web…");
+  assert.equal(activityText("mcp__kb25__kb_write_asset", { space: "demo" }), "Writing a file…");
+  assert.equal(activityText("mcp__kb25__kb_create_page", {}), "Writing a page…");
+  assert.equal(activityText("mcp__kb25__kb_update_page", {}), "Updating a page…");
+  // An empty slug is the home page; a missing one has not arrived.
+  assert.equal(activityText("mcp__kb25__kb_get_page", {}), "Reading a page…");
+  assert.equal(activityText("mcp__kb25__kb_get_page", { slug: "" }), "Reading the home page…");
+});
+
+const thinking: AgentEvent = { type: "thinking" };
+const toolCall = (id: string, name: string, input: Record<string, unknown> = {}): AgentEvent => ({
+  type: "tool_call",
+  id,
+  name,
+  input,
+});
+const toolResult = (id: string, isError = false): AgentEvent => ({ type: "tool_result", toolUseId: id, isError, text: "" });
+
+/** The line after each event, null where the event left it as it was. */
+function lines(events: AgentEvent[]): (string | null)[] {
+  const line = activityLine();
+  return events.map((event) => line(event));
+}
+
+test("the activity line names a call from its start to its result, then the thinking after it", () => {
+  const write = "mcp__kb25__kb_write_asset";
+  assert.deepEqual(
+    lines([
+      { type: "init", sessionId: ID },
+      thinking,
+      toolCall("ws", "WebSearch"),
+      toolCall("ws", "WebSearch", { query: "sodium D2 lifetime" }),
+      { type: "assistant", blocks: [{ type: "tool_use", id: "ws", name: "WebSearch", input: { query: "sodium D2 lifetime" } }] },
+      toolResult("ws"),
+      thinking,
+      toolCall("w1", write),
+      toolCall("w1", write, { space: "physics", name: "lifetime.html" }),
+      // Refused: it stays named while the agent thinks it over, until it acts again.
+      toolResult("w1", true),
+      thinking,
+      toolCall("w2", write, { space: "physics", name: "lifetime.html" }),
+      toolResult("w2"),
+      { type: "text", text: "The widget " },
+      { type: "text", text: "is on the page." },
+      { type: "result", isError: false, text: "" },
+    ]),
+    [
+      null,
+      null,
+      "Searching the web…",
+      "Searching the web for “sodium D2 lifetime”…",
+      null,
+      "Thinking…",
+      null,
+      "Writing a file…",
+      "Writing “lifetime.html”…",
+      "Writing “lifetime.html” failed. Thinking…",
+      null,
+      "Writing “lifetime.html”…",
+      "Thinking…",
+      "Replying…",
+      null,
+      null,
+    ]
+  );
+});
+
+test("the activity line names every call running at once, and a notice until the next step", () => {
+  assert.deepEqual(
+    lines([
+      toolCall("s", "mcp__kb25__kb_search", { query: "uncertainty" }),
+      toolCall("l", "mcp__kb25__kb_list_pages"),
+      toolResult("s"),
+      toolResult("l"),
+      { type: "notice", text: "Claude is busy; trying again (1 of 10)…" },
+      thinking,
+    ]),
+    [
+      "Searching the KB for “uncertainty”…",
+      "Searching the KB for “uncertainty” and looking through the KB…",
+      "Looking through the KB…",
+      "Thinking…",
+      "Claude is busy; trying again (1 of 10)…",
+      "Thinking…",
+    ]
+  );
+});
+
+test("a call announced only whole opens on the line, and its result closes it for good", () => {
+  // As Codex reports them: no tool_call, the whole call, then its result.
+  const call: AgentEvent = { type: "assistant", blocks: [{ type: "tool_use", id: "c", name: "mcp__kb25__kb_get_page", input: { slug: "demo/a" } }] };
+  assert.deepEqual(lines([call, toolResult("c"), call]), ["Reading demo/a…", "Thinking…", null]);
+});
+
 test("the system prompt keeps the hand-off and the explicit-request rule", () => {
   assert.match(CHAT_PROMPT, /do not summarise them, list them, link them/);
   assert.match(CHAT_PROMPT, /<kb25-attachments>[^\n]*kb_add_image[^\n]*paperclip/);
@@ -408,8 +504,9 @@ test("a chat-only turn stores the question and the answer, and no report", async
       const events = await finished(chat, ID);
       assert.deepEqual(
         events.map((e) => e.type),
-        ["user", "text", "text", "message", "done"]
+        ["user", "activity", "text", "text", "message", "done"]
       );
+      assert.deepEqual(events[1], { type: "activity", text: "Replying…" });
 
       const options = fake.calls[0];
       assert.deepEqual(options.session, { id: ID, resume: false });
@@ -507,7 +604,7 @@ test("a page that attaches mid-turn gets what was said so far, then the rest", a
     const unsubscribe = chat.subscribe(ID, (event) => seen.push(event));
     assert.deepEqual(
       seen.map((e) => e.type),
-      ["user", "text"]
+      ["user", "activity", "text"]
     );
     const done = finished(chat, ID);
     fake.releases[0]();

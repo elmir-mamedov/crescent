@@ -443,6 +443,7 @@ export function makeChat(deps: ChatDeps): Chat {
     const attempt = async (sessionId: string | undefined): Promise<TurnOutcome> => {
       const outcome: TurnOutcome = { texts: [], streamed: "", calls: [], code: null, stderr: "" };
       const byId = new Map<string, ToolCall>();
+      const activity = activityLine();
       let breakBefore = false;
       const turn = await engine.startTurn({
         path: programPath,
@@ -458,6 +459,8 @@ export function makeChat(deps: ChatDeps): Chat {
         text: prompt,
         images: choice.images,
         onEvent: (event: AgentEvent) => {
+          const line = activity(event);
+          if (line) emit(run, { type: "activity", text: line });
           switch (event.type) {
             case "init":
               onStarted(event.sessionId);
@@ -478,7 +481,6 @@ export function makeChat(deps: ChatDeps): Chat {
                   const call: ToolCall = { name: block.name, input: block.input };
                   byId.set(block.id, call);
                   outcome.calls.push(call);
-                  emit(run, { type: "activity", text: activityText(block.name, block.input) });
                 }
               }
               break;
@@ -487,9 +489,6 @@ export function makeChat(deps: ChatDeps): Chat {
               if (call) call.result = { isError: event.isError, text: event.text };
               break;
             }
-            case "notice":
-              emit(run, { type: "activity", text: event.text });
-              break;
             case "result":
               outcome.result = event;
               break;
@@ -640,13 +639,98 @@ export function contextBlock(slug: string | undefined, forcePages: boolean, page
 
 const KB = "mcp__kb25__";
 
-/** What a turn is doing, from the tool it just called. */
+const THINKING = "Thinking…";
+
+/**
+ * The activity line of one turn, worked out from its events as they arrive.
+ * While tool calls run, it names them, every one, from the moment each starts
+ * to be written until it returns; between calls, it says the agent is
+ * thinking or replying. A call that failed is named while the agent thinks
+ * about it, so a retry does not read as one long call.
+ *
+ * Feed it each event; it returns the line when the event changed it. It
+ * starts where the drawer does, at "Thinking…".
+ */
+export function activityLine(): (event: AgentEvent) => string | null {
+  const running = new Map<string, string>();
+  const answered = new Set<string>();
+  let between = THINKING;
+  let failed = "";
+  let shown = THINKING;
+  const call = (id: string, name: string, input: Record<string, unknown>) => {
+    if (answered.has(id)) return;
+    running.set(id, activityText(name, input));
+    failed = "";
+  };
+  const line = () => {
+    if (running.size) return together([...running.values()]);
+    if (between === THINKING && failed) return `${failed.replace(/…$/, "")} failed. ${THINKING}`;
+    return between;
+  };
+  return (event) => {
+    switch (event.type) {
+      case "thinking":
+        // Thinking opens a new message, so every call before it has returned.
+        running.clear();
+        between = THINKING;
+        break;
+      case "text":
+        between = "Replying…";
+        failed = "";
+        break;
+      case "notice":
+        between = event.text;
+        break;
+      case "tool_call":
+        call(event.id, event.name, event.input);
+        break;
+      case "assistant":
+        for (const block of event.blocks) if (block.type === "tool_use") call(block.id, block.name, block.input);
+        break;
+      case "tool_result": {
+        answered.add(event.toolUseId);
+        const text = running.get(event.toolUseId);
+        if (text === undefined) break;
+        running.delete(event.toolUseId);
+        if (event.isError) failed = text;
+        // The agent takes up what came back.
+        if (!running.size) between = THINKING;
+        break;
+      }
+      default:
+        return null;
+    }
+    const next = line();
+    if (next === shown) return null;
+    shown = next;
+    return next;
+  };
+}
+
+/** Calls running at once, as one line: "Searching the KB for “x” and looking through the KB…". */
+function together(lines: string[]): string {
+  const parts = [...new Set(lines)].map((line, i) => {
+    const bare = line.replace(/…$/, "");
+    return i === 0 ? bare : bare.charAt(0).toLowerCase() + bare.slice(1);
+  });
+  const last = parts.pop();
+  return `${parts.length ? `${parts.join(", ")} and ${last}` : last}…`;
+}
+
+/**
+ * What a turn is doing, from a tool call it is making. The call may still be
+ * arriving, so any field of `input` may be missing yet; the line then says
+ * what it can.
+ */
 export function activityText(name: string, input: Record<string, unknown>): string {
   const str = (key: string) => (typeof input[key] === "string" ? (input[key] as string) : "");
   const quoted = (value: string) => `“${value.length > 60 ? `${value.slice(0, 59)}…` : value}”`;
+  const file = (key: string) => str(key).split(/[\\/]/).pop() ?? "";
+  // `known` when the field has arrived, `unknown` while it has not.
+  const or = (value: string, known: (value: string) => string, unknown: string) => (value ? known(value) : unknown);
   switch (name) {
     case "WebSearch":
-      return str("query") ? `Searching the web for ${quoted(str("query"))}…` : "Searching the web…";
+      return or(str("query"), (query) => `Searching the web for ${quoted(query)}…`, "Searching the web…");
     case "WebFetch": {
       try {
         return `Reading ${new URL(str("url")).hostname}…`;
@@ -657,7 +741,7 @@ export function activityText(name: string, input: Record<string, unknown>): stri
     case `${KB}read_me`:
       return "Reading how crescent works…";
     case `${KB}kb_search`:
-      return str("query") ? `Searching the KB for ${quoted(str("query"))}…` : "Searching the KB…";
+      return or(str("query"), (query) => `Searching the KB for ${quoted(query)}…`, "Searching the KB…");
     case `${KB}kb_list_spaces`:
     case `${KB}kb_list_pages`:
     case `${KB}kb_list_notes`:
@@ -665,36 +749,37 @@ export function activityText(name: string, input: Record<string, unknown>): stri
     case `${KB}kb_get_space_instructions`:
       return "Reading the space's instructions…";
     case `${KB}kb_get_page`:
-      return `Reading ${str("slug") || "the home page"}…`;
+      // An empty slug is the home page; a missing one has not arrived yet.
+      return typeof input.slug === "string" ? `Reading ${input.slug || "the home page"}…` : "Reading a page…";
     case `${KB}kb_create_page`:
-      return `Writing ${quoted(str("title"))}…`;
+      return or(str("title"), (title) => `Writing ${quoted(title)}…`, "Writing a page…");
     case `${KB}kb_create_folder`:
-      return `Creating the folder ${quoted(str("title"))}…`;
+      return or(str("title"), (title) => `Creating the folder ${quoted(title)}…`, "Creating a folder…");
     case `${KB}kb_create_space`:
-      return `Creating the space ${quoted(str("title"))}…`;
+      return or(str("title"), (title) => `Creating the space ${quoted(title)}…`, "Creating a space…");
     case `${KB}kb_add_image`:
-      return `Adding the image ${quoted(str("file").split(/[\\/]/).pop() ?? "")}…`;
+      return or(file("file"), (name) => `Adding the image ${quoted(name)}…`, "Adding an image…");
     case `${KB}kb_delete_image`:
-      return `Deleting the image ${quoted(str("link").split("/").pop() ?? "")}…`;
+      return or(file("link"), (name) => `Deleting the image ${quoted(name)}…`, "Deleting an image…");
     case `${KB}kb_write_asset`:
-      return `Writing ${quoted(str("name").split("/").pop() ?? "")}…`;
+      return or(file("name"), (name) => `Writing ${quoted(name)}…`, "Writing a file…");
     case `${KB}kb_get_asset`:
-      return `Reading ${quoted(str("link").split("/").pop() ?? "")}…`;
+      return or(file("link"), (name) => `Reading ${quoted(name)}…`, "Reading a file…");
     case `${KB}kb_update_page`:
-      return `Updating ${str("slug")}…`;
+      return or(str("slug"), (slug) => `Updating ${slug}…`, "Updating a page…");
     case `${KB}kb_add_agent_note`:
     case `${KB}kb_resolve_agent_note`:
-      return `Annotating ${str("slug")}…`;
+      return or(str("slug"), (slug) => `Annotating ${slug}…`, "Annotating a page…");
     case `${KB}kb_move_page`:
     case `${KB}kb_rename_page`:
     case `${KB}kb_rename_folder`:
-      return `Moving ${str("slug") || str("sourceSlug")}…`;
+      return or(str("slug") || str("sourceSlug"), (slug) => `Moving ${slug}…`, "Moving a page…");
     case `${KB}kb_archive_page`:
-      return `Archiving ${str("slug")}…`;
+      return or(str("slug"), (slug) => `Archiving ${slug}…`, "Archiving a page…");
     case `${KB}kb_restore_page`:
-      return `Restoring ${str("slug")}…`;
+      return or(str("slug"), (slug) => `Restoring ${slug}…`, "Restoring a page…");
     case `${KB}kb_delete_page`:
-      return `Deleting ${str("slug")}…`;
+      return or(str("slug"), (slug) => `Deleting ${slug}…`, "Deleting a page…");
     default:
       return "Working…";
   }

@@ -46,13 +46,16 @@ test("a turn's lines become init, the aside as a notice, the tool call, and the 
   ]);
 });
 
-test("a web search reads as Claude's WebSearch, announced once", () => {
+test("a web search reads as Claude's WebSearch, announced once and closed when done", () => {
+  const closed: AgentEvent = { type: "tool_result", toolUseId: "ws_1", isError: false, text: "" };
   assert.deepEqual(read([LINES.searchStart, LINES.searchDone]), [
     { type: "assistant", blocks: [{ type: "tool_use", id: "ws_1", name: "WebSearch", input: { query: "" } }] },
+    closed,
   ]);
   // A search that only reports when done still shows up.
   assert.deepEqual(read([LINES.searchDone]), [
     { type: "assistant", blocks: [{ type: "tool_use", id: "ws_1", name: "WebSearch", input: { query: "latest node" } }] },
+    closed,
   ]);
 });
 

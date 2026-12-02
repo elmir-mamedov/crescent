@@ -215,7 +215,10 @@ export function codexReader(): (line: string) => AgentEvent[] {
           held.push(item.text);
           return [];
         }
-        if (item.type === "web_search") return toolUse(item);
+        if (item.type === "web_search") {
+          // Closed like a kb25 call, so the activity line knows it is over.
+          return [...toolUse(item), { type: "tool_result", toolUseId: String(item.id ?? ""), isError: false, text: "" }];
+        }
         if (item.type === "mcp_tool_call") {
           const result = (item.result && typeof item.result === "object" ? item.result : {}) as Json;
           const error = (item.error && typeof item.error === "object" ? item.error : null) as Json | null;
