@@ -34,6 +34,7 @@ import { registerChatRoutes } from "./server/chat.js";
 import type { ServerContext, Site } from "./server/context.js";
 import { registerDashboardRoutes } from "./server/dashboards.js";
 import { registerDesktopRoutes } from "./server/desktop.js";
+import { registerErrorLog } from "./server/error-log.js";
 import { registerFeedbackRoutes } from "./server/feedback.js";
 import { registerGalleryRoutes } from "./server/gallery.js";
 import { registerPagePolicy } from "./server/page-policy.js";
@@ -209,10 +210,12 @@ function requireEnv(name: string): string {
 // --- routes ---------------------------------------------------------------
 // One module per feature under server/. A hook reaches every route of this
 // instance, whenever it was added, but a scoped plugin (the gallery's and
-// feedback's uploads) keeps only the hooks added before it: sign-in goes first.
+// feedback's uploads) keeps only the hooks added before it: the error log and
+// sign-in go first.
 const site: Site = { siteTitle: SITE_TITLE, username: AUTH_USERNAME, content, git, writes, seen };
 const ctx: ServerContext = { ...site, render: makeRender(site) };
 
+registerErrorLog(app, logs("http"));
 registerFormParser(app);
 registerPagePolicy(app);
 registerAuth(app, {
