@@ -14,7 +14,8 @@
 //   webview/       the Windows window's browser data (cookies, localStorage)
 //   .env           settings, kept across updates; server.mjs and mcp.mjs read it
 //                  as their ../../.env
-//   kb25.log       server output
+//   kb25.log       server output, and the timed lines of the launcher and of
+//                  KB25.exe (logLine)
 //   server.pid     the running server, so updates and removal can stop it
 //   updated.json   the last update, {"from","to"}, which the new version's pages
 //                  announce until the person closes that card (src/update.ts)
@@ -141,6 +142,68 @@ export async function isUp(url) {
 }
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Add a line to `file` (kb25.log), with the time, for what the server can't
+ * write itself: the launcher's own doings, which no window shows, since both
+ * throw away what it prints to stderr. KB25.exe writes its lines the same way
+ * (Program.Log). Appended, so each lands whole beside the server's output, and
+ * never thrown: a log that can't be written mustn't stop crescent starting.
+ */
+export function logLine(file, message) {
+  try {
+    fs.appendFileSync(file, `${new Date().toISOString()} ${message}\n`);
+  } catch {}
+}
+
+/**
+ * Start the server and wait for it to answer at `url`. Resolves with how long
+ * that took, or with why it didn't happen: the server couldn't be started, it
+ * exited, or `timeoutMs` passed. The server writes its own output to kb25.log,
+ * so a server that fails as it starts has said why there.
+ */
+export async function startServer(p, url, { timeoutMs = 20_000, up = isUp } = {}) {
+  const env = { ...process.env, KB25_DESKTOP: "1" };
+  // Finder hands apps a bare PATH; the server looks for git, which may be
+  // Homebrew's.
+  if (isMac) env.PATH = `/opt/homebrew/bin:/usr/local/bin:${env.PATH ?? "/usr/bin:/bin"}`;
+
+  const started = Date.now();
+  const log = fs.openSync(p.logFile, "a");
+  let server;
+  try {
+    server = spawn(p.node, [p.server], {
+      cwd: p.home, // never inside app/, which an update replaces
+      env,
+      detached: true,
+      stdio: ["ignore", log, log],
+      windowsHide: true,
+    });
+  } finally {
+    fs.closeSync(log);
+  }
+  // Heard on the next tick, when there is no such program to run.
+  let failed = null;
+  server.on("error", (err) => {
+    failed = err;
+  });
+  // No server.pid here: the server writes it once it holds the port, so a
+  // second launch's server, which loses the port, never replaces it.
+  server.unref();
+
+  // Answering comes first: a server that lost the port to another launch's
+  // exits, while the one that won it answers.
+  while (!(await up(url))) {
+    if (failed) return { ok: false, reason: `could not start the server: ${failed.message}` };
+    if (server.signalCode) return { ok: false, reason: `the server was ended by ${server.signalCode} before it answered` };
+    if (server.exitCode !== null) return { ok: false, reason: `the server exited with code ${server.exitCode} before it answered` };
+    if (Date.now() - started > timeoutMs) {
+      return { ok: false, reason: `the server did not answer within ${timeoutMs / 1000} s` };
+    }
+    await sleep(250);
+  }
+  return { ok: true, ms: Date.now() - started };
+}
 
 /** Stop the server the launcher started, if it is still running. */
 export async function stopServer(p) {
