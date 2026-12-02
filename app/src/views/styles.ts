@@ -640,6 +640,23 @@ html.kb-arrived main,html.kb-arrived .toc{animation:kb-fade-in .14s ease-out}
 .update-message{color:var(--fg); white-space:pre-line}
 .update-notes{display:inline-block; margin-top:4px; font-size:13px}
 .update-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:12px}
+/* Usage statistics (views/telemetry.ts): a link-like button in the card and
+   in Help, and the dialog that lists the report's fields and shows it as sent. */
+.telemetry-link{
+  display:inline-block; margin-top:4px; padding:0; border:0; background:none;
+  color:var(--accent); font:inherit; font-size:13px; cursor:pointer;
+}
+.telemetry-link:hover{text-decoration:underline}
+.telemetry-error{color:var(--error-fg)}
+.telemetry-settings{display:flex; align-items:center; gap:12px; margin-top:8px}
+.telemetry-settings .telemetry-link{margin-top:0; font-size:14px}
+.telemetry-fields{display:grid; gap:4px 0; margin:12px 0 0}
+.telemetry-fields dt{font:600 13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; margin-top:8px}
+.telemetry-fields dd{margin:0; color:var(--fg-secondary); font-size:14px; line-height:1.5}
+.telemetry-report{
+  margin:0; padding:10px 12px; border-radius:6px; background:var(--code-bg); overflow-x:auto;
+  font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
 .help-head{
   display:flex; align-items:center; justify-content:space-between; gap:12px;
   margin:0; padding:16px 20px; border-bottom:1px solid var(--line);

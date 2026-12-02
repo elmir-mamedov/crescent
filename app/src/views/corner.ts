@@ -2,12 +2,13 @@ import { CHAT_BUTTON, CHAT_SCRIPT, chatDrawer } from "./chat.js";
 import { changeCursor, desktop } from "./config.js";
 import { dashboardsHref, escapeHtml, galleryHref } from "./html.js";
 import { SIDEBAR_SHOW_BUTTON } from "./sidebar.js";
+import { TELEMETRY_CARD, TELEMETRY_DIALOG, TELEMETRY_HELP_SECTION, TELEMETRY_SCRIPT } from "./telemetry.js";
 
 /**
  * The tools pinned to the top-right corner of every page past sign-in (Show
  * sidebar, chat, gallery, space instructions, dashboards, theme, feedback, help, Quit and the
- * session), their dialogs and scripts, and the cards that say an update is out or
- * that the KB changed under the page.
+ * session), their dialogs and scripts, and the cards that say an update is out,
+ * that the KB changed under the page, or that ask about usage statistics.
  */
 
 function sessionActions(username?: string | null): string {
@@ -100,6 +101,9 @@ ${chatDrawer(chatSlug)}
 ${HELP_DIALOG}${desktop ? QUIT_DIALOG : ""}
 <script>${HELP_SCRIPT}</script>
 <script>${UPDATE_SCRIPT}</script>${changesCard ? `\n${changesCard}` : ""}
+${TELEMETRY_CARD}
+${TELEMETRY_DIALOG}
+<script>${TELEMETRY_SCRIPT}</script>
 <script type="module">${FEEDBACK_SCRIPT}</script>`;
 }
 
@@ -140,6 +144,7 @@ const HELP_DIALOG = `<dialog class="help-dialog" data-help-dialog tabindex="-1">
     <h3>Linking to a section</h3>
     <p>Every heading on a page is linkable. Hover one and click the <strong>#</strong> that appears after it to copy a reference to that section &mdash; <code>space/page#the-heading</code> &mdash; which you can paste into a page as <code>[[space/page#the-heading]]</code>. Long pages also get an <strong>On this page</strong> list on the right that follows you as you scroll. A heading's anchor comes from its text, so rewording it changes the link; to pin one that others rely on, write the anchor yourself as <code>## Heading {#my-anchor}</code>.</p>
   </section>
+  ${TELEMETRY_HELP_SECTION}
 </dialog>`;
 
 const HELP_SCRIPT = `
