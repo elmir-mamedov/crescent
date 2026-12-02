@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
+import { describeOs } from "@elmir-mamedov/feedback/node";
 import { Content, flatten } from "./content.js";
 import { ChangeFeed } from "./changes.js";
 import { makeGit } from "./git.js";
@@ -17,6 +18,7 @@ import { makeSeenPages } from "./seen.js";
 import { isLoopbackHost } from "./loopback.js";
 import { envFlag, envNumber, syncFromEnv } from "./sync.js";
 import { loadEnvFile } from "./env-file.js";
+import { firstLine, makeLogs, stackHead, toStdio } from "./log.js";
 import { DEFAULT_FEEDBACK_RELAY, checkoutVersion, makeFeedback } from "./feedback.js";
 import { claudeEngine } from "./claude-cli.js";
 import { codexEngine } from "./codex-cli.js";
@@ -61,13 +63,21 @@ const KB_DIR = path.resolve(
 );
 // The install this server runs from, or null in a checkout (update.ts).
 const install = findInstall(__dirname);
+const VERSION = install?.version ?? checkoutVersion(__dirname);
+// Lines with the time, the part and the version (log.ts), on stdout and
+// stderr, which the launcher points at kb25.log.
+const logs = makeLogs(VERSION, toStdio);
+const log = logs("server");
+// A crash says so in the log before the server goes, as a stop does.
+process.on("uncaughtException", crashed);
+process.on("unhandledRejection", crashed);
 // A checkout is for trying things, and every trial edit it makes is a commit:
 // it refuses the KB an installed copy on this computer keeps its pages in, and
 // opens the sample KB (dev-kb.ts) instead. KB25_DEV_REAL_KB=1 opens it anyway.
 if (!install && !envFlag("KB25_DEV_REAL_KB")) {
   const installedKb = installedKbDir();
   if (installedKb && sameDir(installedKb, KB_DIR)) {
-    console.error(
+    log.error(
       `${KB_DIR} is where your installed crescent keeps its pages, and a checkout's ` +
         "server would commit every trial edit to them. Point KB_DIR at another folder " +
         "(npm run dev:reset makes a sample KB in kb/), or set KB25_DEV_REAL_KB=1 to open it anyway."
@@ -89,7 +99,7 @@ const SITE_TITLE = process.env.SITE_TITLE ?? "Knowledge Base";
 // views read as "no account": no username, no Log out.
 const AUTH_DISABLED = envFlag("AUTH_DISABLED");
 if (AUTH_DISABLED && !isLoopbackHost(HOST)) {
-  console.error(`AUTH_DISABLED needs a loopback HOST such as localhost, not "${HOST}".`);
+  log.error(`AUTH_DISABLED needs a loopback HOST such as localhost, not "${HOST}".`);
   process.exit(1);
 }
 const AUTH_USERNAME = AUTH_DISABLED ? "" : requireEnv("AUTH_USERNAME");
@@ -105,7 +115,7 @@ const DESKTOP = envFlag("KB25_DESKTOP") && isLoopbackHost(HOST);
 // Writes to the KB that open pages should show: an agent's through MCP, a
 // pull's, another editor's. Each page is rendered with the feed's cursor and
 // follows it from there on GET /_changes.
-const changes = new ChangeFeed(KB_DIR);
+const changes = new ChangeFeed(KB_DIR, { log });
 changes.start();
 configureViews({ desktop: DESKTOP, changeCursor: () => changes.cursor });
 
@@ -117,7 +127,7 @@ const seen = makeSeenPages(KB_DIR, async () =>
 );
 // Multi-machine sync, off unless KB_SYNC is set. Every auto-commit re-arms a
 // debounced push; failures never reach the request that triggered them.
-const sync = syncFromEnv(KB_DIR);
+const sync = syncFromEnv(KB_DIR, logs("sync"));
 const kbGit = makeGit(KB_DIR, sync ? (repoRoot) => sync.notifyCommit(repoRoot) : undefined);
 // Every write this server makes ends in one of these commits, with the paths it
 // wrote. The page that made the write already shows it, so the change feed
@@ -162,7 +172,7 @@ const feedback = makeFeedback({
   outboxDir: install
     ? path.join(install.home, "feedback-outbox")
     : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "kb25", "feedback-outbox"),
-  version: install?.version ?? checkoutVersion(__dirname),
+  version: VERSION,
   install: install ? "installed" : "checkout",
   logFiles: install ? [path.join(install.home, "kb25.log"), install.logFile] : [],
 });
@@ -190,7 +200,7 @@ const chat = makeChat({
 function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
-    console.error(`Missing required environment variable: ${name}`);
+    log.error(`Missing required environment variable: ${name}`);
     process.exit(1);
   }
   return value;
@@ -230,7 +240,7 @@ registerUpdateRoutes(app, { siteTitle: SITE_TITLE, updater });
 await registerFeedbackRoutes(app, feedback);
 await registerChatRoutes(app, ctx, chat);
 const changeStreams = registerChangeRoutes(app, changes);
-const windows = registerDesktopRoutes(app, { desktop: DESKTOP, chat, shutdown });
+const windows = registerDesktopRoutes(app, { desktop: DESKTOP, chat, shutdown, log });
 
 let shuttingDown = false;
 /**
@@ -241,7 +251,7 @@ let shuttingDown = false;
 async function shutdown(reason: string, closeWindow = false): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`KB viewer stopping: ${reason}`);
+  log.info(`stopping: ${reason}`);
   windows.endAll(closeWindow);
   changes.close();
   changeStreams.endAll();
@@ -254,15 +264,25 @@ async function shutdown(reason: string, closeWindow = false): Promise<void> {
     await sync.flush().catch(() => {});
     sync.stop();
   }
-  // Only this server's own pid, which a newer server may already have replaced.
-  if (install) {
-    try {
-      if (fs.readFileSync(install.pidFile, "utf8").trim() === String(process.pid)) {
-        fs.rmSync(install.pidFile, { force: true });
-      }
-    } catch {}
-  }
+  removePidFile();
   process.exit(0);
+}
+
+/** Let go of server.pid, but only this server's own, which a newer server may already have replaced. */
+function removePidFile(): void {
+  if (!install) return;
+  try {
+    if (fs.readFileSync(install.pidFile, "utf8").trim() === String(process.pid)) {
+      fs.rmSync(install.pidFile, { force: true });
+    }
+  } catch {}
+}
+
+/** Say what crashed, let go of server.pid as a stop does, and exit. */
+function crashed(err: unknown): void {
+  log.error(`crashed: ${stackHead(err)}`);
+  removePidFile();
+  process.exit(1);
 }
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -282,9 +302,9 @@ try {
   // it is opened), the losing server never gets here, so updates and removal
   // always stop the server that is actually answering.
   if (install) fs.writeFileSync(install.pidFile, String(process.pid));
-  console.log(`KB viewer running at http://${HOST}:${PORT}  (content: ${KB_DIR})`);
+  log.info(`running at http://${HOST}:${PORT} (content: ${KB_DIR}) on ${describeOs()}, Node ${process.version}`);
 } catch (err) {
-  console.error(err);
+  log.error(`could not listen on ${HOST}:${PORT}: ${firstLine(err instanceof Error ? err.message : String(err))}`);
   process.exit(1);
 }
 
@@ -292,5 +312,5 @@ try {
 // few minutes (server/moved-port.ts).
 const MOVED_FROM = envNumber("KB25_MOVED_FROM", 0);
 if (install && MOVED_FROM && MOVED_FROM !== PORT) {
-  await forwardMovedPort({ host: HOST, port: PORT, from: MOVED_FROM, updater });
+  await forwardMovedPort({ host: HOST, port: PORT, from: MOVED_FROM, updater, log });
 }
