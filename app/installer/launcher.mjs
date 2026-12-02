@@ -20,7 +20,7 @@ const p = paths();
 
 /** Say why crescent didn't start, in kb25.log and in a dialog, and stop. */
 function fail(why) {
-  logLine(p.logFile, `KB25 launcher: ${why}`);
+  logLine(p, "error", "launcher", why);
   alertUser(`crescent did not start. Details are in ${p.logFile}`);
   process.exit(1);
 }
@@ -42,7 +42,7 @@ const url = serverUrl(p);
 if (!(await isUp(url))) {
   const started = await startServer(p, url);
   if (!started.ok) fail(started.reason);
-  logLine(p.logFile, `KB25 launcher: started the server, which answered after ${(started.ms / 1000).toFixed(1)} s`);
+  logLine(p, "info", "launcher", `started the server, which answered after ${(started.ms / 1000).toFixed(1)} s`);
 }
 
 const launch = `${url}/_launch`;

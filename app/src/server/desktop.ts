@@ -7,6 +7,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import type { Chat } from "../chat.js";
+import type { Log } from "../log.js";
 
 export interface DesktopOptions {
   /** KB25_DESKTOP, on a loopback HOST: without it neither route exists. */
@@ -14,6 +15,7 @@ export interface DesktopOptions {
   chat: Chat;
   /** Stop serving and exit; `closeWindow` closes KB25's window too. */
   shutdown: (reason: string, closeWindow?: boolean) => Promise<void>;
+  log: Log;
 }
 
 /** The windows listening on GET /_window, which a server shutting down lets go. */
@@ -22,7 +24,7 @@ export interface Windows {
   endAll(quit: boolean): void;
 }
 
-export function registerDesktopRoutes(app: FastifyInstance, { desktop, chat, shutdown }: DesktopOptions): Windows {
+export function registerDesktopRoutes(app: FastifyInstance, { desktop, chat, shutdown, log }: DesktopOptions): Windows {
   let quitWhenChatEnds = false;
   const windows = new Set<NodeJS.WritableStream & { end(): unknown }>();
   chat.onIdle(() => {
@@ -38,7 +40,7 @@ export function registerDesktopRoutes(app: FastifyInstance, { desktop, chat, shu
       const windowClosed = (req.query as { when?: string }).when === "idle";
       if (windowClosed && chat.activeCount() > 0) {
         quitWhenChatEnds = true;
-        console.log("KB25 window closed; quitting once the chat reply ends");
+        log.info("KB25 window closed; quitting once the chat reply ends");
       } else {
         reply.raw.once("finish", () =>
           void (windowClosed ? shutdown("KB25 window closed") : shutdown("quit from the page", true))
@@ -56,8 +58,8 @@ export function registerDesktopRoutes(app: FastifyInstance, { desktop, chat, shu
       windows.add(reply.raw);
       reply.raw.on("close", () => windows.delete(reply.raw));
       // From here the power button reaches it. The release smoke test waits for
-      // this line before pressing it (scripts/smoke-installed.mjs).
-      console.log("KB25 window connected");
+      // these words before pressing it (scripts/smoke-installed.mjs).
+      log.info("KB25 window connected");
     });
   }
 

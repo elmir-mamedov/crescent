@@ -8,6 +8,7 @@
  */
 import Fastify from "fastify";
 import { crossSiteRefusal } from "../loopback.js";
+import type { Log } from "../log.js";
 import type { Updater } from "../update.js";
 
 export async function forwardMovedPort({
@@ -15,11 +16,13 @@ export async function forwardMovedPort({
   port,
   from,
   updater,
+  log,
 }: {
   host: string;
   port: number;
   from: number;
   updater: Updater | null;
+  log: Log;
 }): Promise<void> {
   const forwarder = Fastify({ logger: false });
   forwarder.addHook("onRequest", async (req, reply) => {
@@ -37,7 +40,7 @@ export async function forwardMovedPort({
   });
   try {
     await forwarder.listen({ host, port: from });
-    console.log(`Forwarding port ${from}, which KB25 moved from, for 5 minutes`);
+    log.info(`forwarding port ${from}, which KB25 moved from, for 5 minutes`);
     setTimeout(() => void forwarder.close(), 5 * 60_000).unref();
   } catch {
     // Something else took the old port; there is nothing to forward.
