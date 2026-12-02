@@ -26,6 +26,15 @@ export type AgentEvent =
   | { type: "init"; sessionId: string }
   /** A piece of the reply as it arrives; the whole of it follows in `assistant`. */
   | { type: "text"; text: string }
+  /** The agent has started to think: about the question, or about what a tool returned. */
+  | { type: "thinking" }
+  /**
+   * A tool call as far as it has arrived: sent as it starts, before its input
+   * is written, and again as each field of the input is complete. The whole
+   * call follows in `assistant`. An engine that learns of a call only once it
+   * is whole sends just that.
+   */
+  | { type: "tool_call"; id: string; name: string; input: Record<string, unknown> }
   | { type: "assistant"; blocks: AssistantBlock[] }
   | { type: "tool_result"; toolUseId: string; isError: boolean; text: string }
   /** Something worth showing on the activity line that is not a tool call. */
