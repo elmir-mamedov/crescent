@@ -25,6 +25,7 @@ import { codexEngine } from "./codex-cli.js";
 import { makeChat } from "./chat.js";
 import { makeChatStore } from "./chat-store.js";
 import { DEFAULT_RELEASES_URL, findInstall, makeUpdater } from "./update.js";
+import { DEFAULT_TELEMETRY_URL, makeTelemetry } from "./telemetry.js";
 import { installedKbDir, sameDir } from "./dev-kb.js";
 import { configureViews } from "./views.js";
 import { registerArchiveRoutes } from "./server/archive.js";
@@ -50,6 +51,7 @@ import { registerSiteExportRoutes } from "./server/site-export.js";
 import { registerSpaceRoutes } from "./server/spaces.js";
 import { registerStaticRoutes } from "./server/static.js";
 import { registerUnreadRoutes } from "./server/unread.js";
+import { registerTelemetryRoutes } from "./server/telemetry.js";
 import { registerUpdateRoutes } from "./server/update.js";
 import { registerWidgetRoutes } from "./server/widgets.js";
 
@@ -179,6 +181,18 @@ const feedback = makeFeedback({
 });
 feedback.startRetrying();
 
+// Anonymous usage statistics, sent once a day only after the person agrees
+// (telemetry.ts). The answer is kept per computer: an installed copy's beside
+// its other state, a checkout's in its own KB, so that dev:reset asks again.
+// A checkout never sends unless KB25_TELEMETRY_URL names somewhere to.
+const telemetry = makeTelemetry({
+  file: install ? path.join(install.home, "telemetry.json") : path.join(KB_DIR, ".kb25", "telemetry.json"),
+  url: process.env.KB25_TELEMETRY_URL || (install ? DEFAULT_TELEMETRY_URL : null),
+  version: VERSION,
+  log: logs("telemetry"),
+});
+telemetry.start();
+
 // The chat drawer: the person's own Claude Code or Codex, run one turn at a
 // time with the kb25 MCP server attached (chat.ts). The MCP server is this
 // install's bundle when there is one, else the checkout's source through tsx.
@@ -241,6 +255,7 @@ registerDashboardRoutes(app, ctx);
 await registerGalleryRoutes(app, ctx);
 registerUpdateRoutes(app, { siteTitle: SITE_TITLE, updater });
 await registerFeedbackRoutes(app, feedback);
+registerTelemetryRoutes(app, telemetry);
 await registerChatRoutes(app, ctx, chat);
 const changeStreams = registerChangeRoutes(app, changes);
 const windows = registerDesktopRoutes(app, { desktop: DESKTOP, chat, shutdown, log });

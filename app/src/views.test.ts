@@ -2327,6 +2327,25 @@ test("views: after an update the card says so from the server's record, and clos
   assert.match(html, /\.update-message\{color:var\(--fg\); white-space:pre-line\}/);
 });
 
+test("views: every page with the corner can ask about usage statistics, and Help can change the answer", () => {
+  for (const html of [
+    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    layout(pageView()),
+  ]) {
+    assert.match(html, /<div class="update-card" data-telemetry role="region" aria-label="Usage statistics" hidden><\/div>/);
+    assert.match(html, /<dialog class="help-dialog" data-telemetry-dialog/);
+    assert.match(html, /<section class="help-section" data-telemetry-settings hidden>/);
+    const script = html.slice(html.indexOf('const card = document.querySelector("[data-telemetry]")'));
+    assert.match(script, /fetch\("\/_telemetry", \{ headers:/);
+    assert.match(script, /if \(s\.choice === null\) ask\(\);/);
+    // Both answers look alike, and the card names where to change it.
+    assert.match(script, /button\("Send statistics", "button secondary", answer\("yes"\)\)/);
+    assert.match(script, /button\("Don't send", "button secondary", answer\("no"\)\)/);
+    assert.match(script, /You can change this anytime in Help\./);
+    assert.doesNotMatch(script, /innerHTML/, "server text never goes in as HTML");
+  }
+});
+
 function gateView(overrides: Partial<UpdateGateView> = {}): UpdateGateView {
   return {
     siteTitle: "KB",

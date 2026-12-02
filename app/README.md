@@ -58,6 +58,7 @@ pointing everyone at one exposed process.
 | `KB25_UPDATE_CHECK` | on    | Installed copies check GitHub for a newer release (at most every 6 hours) and offer an Update button. `0` turns that off. |
 | `KB25_RELEASES_URL` | the GitHub releases | Where that check and the update look. For testing updates against a local copy. |
 | `KB25_FEEDBACK_RELAY` | the feedback relay | Where the feedback dialog's reports go: a relay built from [`@elmir-mamedov/feedback`](https://github.com/elmir-mamedov/feedback). For testing against `wrangler dev` (`http://localhost:8787`). |
+| `KB25_TELEMETRY_URL` | the collector | Where the daily usage report goes once the person has agreed to send one (`src/telemetry.ts`). A checkout sends none unless this is set, for testing against a local collector. |
 | `KB25_CLAUDE_PATH` | searched | The `claude` program the chat runs. Unset, the viewer looks on `PATH` and in the usual install folders; set, it uses only this. |
 | `KB25_CODEX_PATH` | searched | The same for `codex`. |
 
