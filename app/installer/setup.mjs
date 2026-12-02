@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import {
   isMac,
   isWindows,
+  logLine,
   paths,
   powershell,
   psQuote,
@@ -116,6 +117,8 @@ async function main() {
     replaceApp();
     if (installed) recordUpdate(p.updatedFile, installed, version);
     console.log(installed ? `Updated crescent ${installed} → ${version}.` : `Installed crescent ${version}.`);
+    // The server logs an update it starts; this is where one lands, however it was started.
+    logLine(p, "info", "update", installed ? `updated from ${installed}, ${UPDATING ? "started in crescent" : "started by hand"}` : "installed");
   }
 
   const kbDir = await ensureSettings();

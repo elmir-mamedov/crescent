@@ -2,6 +2,7 @@ import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:c
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { silentLog, type Log } from "./log.js";
 import { UPDATE_MESSAGES } from "./update-messages.js";
 
 /**
@@ -135,6 +136,11 @@ export interface UpdaterOptions {
   spawn?: Spawner;
   /** The developers' messages by version; UPDATE_MESSAGES when absent. */
   messages?: Readonly<Record<string, string>>;
+  /**
+   * Where an update says it started, and why it failed while this server still
+   * runs. The installer says where it landed (logLine in installer/common.mjs).
+   */
+  log?: Log;
 }
 
 export interface Updater {
@@ -152,6 +158,7 @@ export function makeUpdater(options: UpdaterOptions): Updater {
   const now = options.now ?? Date.now;
   const spawn: Spawner = options.spawn ?? ((command, args, opts) => nodeSpawn(command, args, opts));
   const messages = options.messages ?? UPDATE_MESSAGES;
+  const log = options.log ?? silentLog;
 
   const instance = randomUUID();
   let latest: string | null = null;
@@ -229,7 +236,9 @@ export function makeUpdater(options: UpdaterOptions): Updater {
     if (!(await status()).available) return { ok: false, reason: "crescent is already up to date." };
 
     const [command, args] = updateCommand(platform, `${releasesUrl}/latest/download`, install);
-    const log = fs.openSync(install.logFile, "w");
+    const to = latest;
+    log.info(`updating to ${to}`);
+    const output = fs.openSync(install.logFile, "w");
     let child: Pick<ChildProcess, "on" | "unref">;
     try {
       // Detached, so it outlives this server, which the installer stops before
@@ -237,22 +246,31 @@ export function makeUpdater(options: UpdaterOptions): Updater {
       child = spawn(command, args, {
         cwd: install.home,
         detached: true,
-        stdio: ["ignore", log, log],
+        stdio: ["ignore", output, output],
         windowsHide: true,
         // KB25_HOME pins the update to this install, wherever it was put.
         env: { ...process.env, KB25_UPDATE: "1", KB25_HOME: install.home },
       });
     } finally {
-      fs.closeSync(log);
+      fs.closeSync(output);
     }
     state = "updating";
     // Only heard while this server still runs, i.e. the installer quit before
     // it got as far as stopping the server: the update did not happen.
-    child.on("exit", (code) => {
+    child.on("exit", (code, signal) => {
       state = code === 0 ? "idle" : "failed";
+      if (code === 0) return;
+      const how = signal ? `was ended by ${signal}` : `exited with code ${code}`;
+      log.error(`the update to ${to} failed: the installer ${how} (its output is in update.log)`);
     });
-    child.on("error", () => {
+    // No installer ran, so update.log, which the page points to, says why too.
+    child.on("error", (err) => {
       state = "failed";
+      const why = `could not run the installer: ${err.message}`;
+      log.error(`the update to ${to} failed: ${why}`);
+      try {
+        fs.appendFileSync(install.logFile, `crescent ${why}\n`);
+      } catch {}
     });
     child.unref();
     return { ok: true };
@@ -266,7 +284,8 @@ export function makeUpdater(options: UpdaterOptions): Updater {
  * starts the server itself (setup.mjs); a failed one may have stopped it first,
  * so the launcher then brings it back on whichever app is in place. Only on
  * failure: a second launch racing the first would start a second server. Exits
- * with the installer's code.
+ * with the installer's code. On Windows, an installer that couldn't be
+ * downloaded, or stopped with an error, says why in update.log.
  */
 export function updateCommand(
   platform: NodeJS.Platform,
@@ -276,7 +295,8 @@ export function updateCommand(
   if (platform === "win32") {
     const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
     const script = [
-      `try { irm ${quote(`${downloadUrl}/install.ps1`)} | iex; $code = $LASTEXITCODE } catch { $code = 1 }`,
+      `try { irm ${quote(`${downloadUrl}/install.ps1`)} | iex; $code = $LASTEXITCODE }`,
+      'catch { Write-Output "crescent could not download or run the installer: $_"; $code = 1 }',
       `if ($code) { & ${quote(install.node)} ${quote(install.launcher)} }`,
       "exit $code",
     ].join("\n");
