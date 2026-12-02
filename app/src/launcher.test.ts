@@ -1,0 +1,108 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { makeTempKb } from "./test-helpers.js";
+
+type Started = { ok: true; ms: number } | { ok: false; reason: string };
+
+/** installer/common.mjs, plain JS outside tsc's reach, loaded by URL. */
+async function installerCommon() {
+  const url = new URL("../installer/common.mjs", import.meta.url).href;
+  return (await import(url)) as {
+    logLine(file: string, message: string): void;
+    startServer(
+      p: { home: string; node: string; server: string; logFile: string },
+      url: string,
+      options?: { timeoutMs?: number; up?: (url: string) => Promise<boolean> }
+    ): Promise<Started>;
+  };
+}
+
+/**
+ * kb25.log once the server has written "done" to it, or after 5 s. The server
+ * outlives startServer, as it does the launcher, and on Windows its folder
+ * can't be removed while it runs there.
+ */
+async function logOnceDone(logFile: string): Promise<string> {
+  let text = "";
+  for (let waited = 0; waited < 5000; waited += 50) {
+    text = await fs.readFile(logFile, "utf8").catch(() => "");
+    if (text.includes("done")) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return text;
+}
+
+/** A KB25_HOME whose "server" is `script`, run by this Node. */
+async function withServer(script: string, run: (p: { home: string; node: string; server: string; logFile: string }) => Promise<void>) {
+  const tmp = await makeTempKb();
+  try {
+    const server = path.join(tmp.dir, "server.mjs");
+    await fs.writeFile(server, script);
+    const logFile = path.join(tmp.dir, "kb25.log");
+    await run({ home: tmp.dir, node: process.execPath, server, logFile });
+    await logOnceDone(logFile);
+  } finally {
+    await tmp.cleanup();
+  }
+}
+
+const never = async () => false;
+
+test("the launcher's log lines carry the time, and an unwritable log is no error", async () => {
+  const tmp = await makeTempKb();
+  try {
+    const { logLine } = await installerCommon();
+    const file = path.join(tmp.dir, "kb25.log");
+    await fs.writeFile(file, "KB viewer running\n");
+    logLine(file, "KB25 launcher: started the server");
+    const lines = (await fs.readFile(file, "utf8")).split("\n");
+    assert.equal(lines[0], "KB viewer running");
+    assert.match(lines[1], /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z KB25 launcher: started the server$/);
+    assert.doesNotThrow(() => logLine(path.join(tmp.dir, "missing", "kb25.log"), "lost"));
+  } finally {
+    await tmp.cleanup();
+  }
+});
+
+test("starting the server waits for it to answer, and its output goes to kb25.log", async () => {
+  await withServer(
+    'console.log(`desktop=${process.env.KB25_DESKTOP}`); setTimeout(() => console.log("done"), 300);',
+    async (p) => {
+      const { startServer } = await installerCommon();
+      let asked = 0;
+      const started = await startServer(p, "http://localhost:1", { up: async () => ++asked > 2 });
+      assert.equal(started.ok, true);
+      assert.equal(asked, 3);
+      if (started.ok) assert.ok(started.ms >= 0);
+      assert.match(await logOnceDone(p.logFile), /desktop=1/);
+    }
+  );
+});
+
+test("a server that exits before it answers is named with its exit code", async () => {
+  await withServer('console.error("port taken"); console.log("done"); process.exit(3);', async (p) => {
+    const { startServer } = await installerCommon();
+    const started = await startServer(p, "http://localhost:1", { up: never });
+    assert.deepEqual(started, { ok: false, reason: "the server exited with code 3 before it answered" });
+    // What the server said is in the log, above the launcher's line.
+    assert.match(await logOnceDone(p.logFile), /port taken/);
+  });
+});
+
+test("a server that never answers is given up on, and one that can't run says why", async () => {
+  await withServer('setTimeout(() => console.log("done"), 600);', async (p) => {
+    const { startServer } = await installerCommon();
+    const started = await startServer(p, "http://localhost:1", { timeoutMs: 100, up: never });
+    assert.deepEqual(started, { ok: false, reason: "the server did not answer within 0.1 s" });
+  });
+  await withServer("", async (p) => {
+    const { startServer } = await installerCommon();
+    const node = path.join(p.home, "no-such-node");
+    const started = await startServer({ ...p, node }, "http://localhost:1", { up: never });
+    assert.equal(started.ok, false);
+    if (!started.ok) assert.match(started.reason, /^could not start the server: .*ENOENT/);
+    await fs.appendFile(p.logFile, "done\n");
+  });
+});

@@ -8,40 +8,41 @@
 // the address also opens in the default browser, for this script run by hand.
 // The address is /_launch, which opens on the update gate while a newer release
 // is out (server/update.ts), and on the app otherwise.
-import { spawn } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import { alertUser, isMac, isUp, openUrl, paths, serverUrl, sleep } from "./common.mjs";
+//
+// Both windows throw away what this prints to stderr, so it writes to kb25.log
+// itself: each server it starts, with how long that took, and why it gave up
+// when it does. A server it finds already answering adds no line, so that the
+// log's tail, which a feedback report carries, still reaches back many launches.
+import { pathToFileURL } from "node:url";
+import { alertUser, isUp, logLine, openUrl, paths, serverUrl, startServer } from "./common.mjs";
 
 const p = paths();
+
+/** Say why crescent didn't start, in kb25.log and in a dialog, and stop. */
+function fail(why) {
+  logLine(p.logFile, `KB25 launcher: ${why}`);
+  alertUser(`crescent did not start. Details are in ${p.logFile}`);
+  process.exit(1);
+}
+
+// The windows close once this exits, taking its dialog as the reason, so a
+// crash says so as well. The stack's first frames are enough to find it, and
+// keep the rest of the log in the tail. They name files by URL, which a
+// report's log tail wouldn't shorten to ~ on Windows (file:///C:/Users/…), so
+// they name them by path instead.
+function crashed(err) {
+  const stack = String(err?.stack ?? err).split(pathToFileURL(p.home).href).join(p.home);
+  fail(`crashed: ${stack.split("\n").slice(0, 4).join("\n")}`);
+}
+process.on("uncaughtException", crashed);
+process.on("unhandledRejection", crashed);
+
 const url = serverUrl(p);
 
 if (!(await isUp(url))) {
-  const env = { ...process.env, KB25_DESKTOP: "1" };
-  // Finder hands apps a bare PATH; the server looks for git, which may be
-  // Homebrew's.
-  if (isMac) env.PATH = `/opt/homebrew/bin:/usr/local/bin:${env.PATH ?? "/usr/bin:/bin"}`;
-
-  const log = fs.openSync(p.logFile, "a");
-  const server = spawn(p.node, [p.server], {
-    cwd: p.home, // never inside app/, which an update replaces
-    env,
-    detached: true,
-    stdio: ["ignore", log, log],
-    windowsHide: true,
-  });
-  // No server.pid here: the server writes it once it holds the port, so a
-  // second launch's server, which loses the port, never replaces it.
-  server.unref();
-
-  const deadline = Date.now() + 20_000;
-  while (!(await isUp(url))) {
-    if (Date.now() > deadline || server.exitCode !== null) {
-      alertUser(`crescent did not start. Details are in ${path.join(p.home, "kb25.log")}`);
-      process.exit(1);
-    }
-    await sleep(250);
-  }
+  const started = await startServer(p, url);
+  if (!started.ok) fail(started.reason);
+  logLine(p.logFile, `KB25 launcher: started the server, which answered after ${(started.ms / 1000).toFixed(1)} s`);
 }
 
 const launch = `${url}/_launch`;
