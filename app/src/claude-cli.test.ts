@@ -6,6 +6,7 @@ import path from "node:path";
 import type { AgentEvent } from "./agent-cli.js";
 import {
   claudeCandidates,
+  claudeReader,
   claudeEngine,
   findClaude,
   mcpConfig,
@@ -13,7 +14,7 @@ import {
   MODELS_REQUEST,
   parseAuthStatus,
   parseClaudeModels,
-  parseLine,
+  readFields,
   startTurn,
   turnArgs,
   turnInput,
@@ -64,6 +65,16 @@ const RESULT = JSON.stringify({
   session_id: "s-1",
   total_cost_usd: 0.0174,
 });
+
+/** A piece of a message as it streams, as `--include-partial-messages` prints it. */
+const streamed = (event: Record<string, unknown>) =>
+  JSON.stringify({ type: "stream_event", event, parent_tool_use_id: null, session_id: "s-1" });
+
+/** The events one turn's reader makes of these lines, read in order. */
+function read(...lines: string[]): AgentEvent[] {
+  const reader = claudeReader();
+  return lines.flatMap((line) => reader(line));
+}
 
 test("KB25_CLAUDE_PATH, when set, is the only place looked", () => {
   assert.deepEqual(claudeCandidates({ KB25_CLAUDE_PATH: "/opt/claude", PATH: "/usr/bin" }, "darwin", "/Users/a"), [
@@ -232,19 +243,85 @@ test("images go in the same message, before the text, as base64 JPEGs", () => {
 });
 
 test("stream-json lines become init, text, tool and result events", () => {
-  assert.deepEqual(parseLine(INIT), [
+  assert.deepEqual(read(INIT), [
     { type: "init", sessionId: "s-1" },
   ]);
-  assert.deepEqual(parseLine(DELTA), [{ type: "text", text: "demo" }]);
-  assert.deepEqual(parseLine(TOOL_USE), [
+  assert.deepEqual(read(DELTA), [{ type: "text", text: "demo" }]);
+  assert.deepEqual(read(TOOL_USE), [
     { type: "assistant", blocks: [{ type: "tool_use", id: "toolu_1", name: "mcp__kb25__kb_list_spaces", input: {} }] },
   ]);
-  assert.deepEqual(parseLine(TOOL_RESULT), [
+  assert.deepEqual(read(TOOL_RESULT), [
     { type: "tool_result", toolUseId: "toolu_1", isError: false, text: '{"spaces":[]}' },
   ]);
-  assert.deepEqual(parseLine(RESULT), [
+  assert.deepEqual(read(RESULT), [
     { type: "result", isError: false, text: "demo" },
   ]);
+});
+
+test("thinking, and a tool call as it starts and again as each field of its input is complete", () => {
+  const input = (index: number, partial_json: string) =>
+    streamed({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json } });
+  const call = (input: Record<string, unknown>): AgentEvent => ({
+    type: "tool_call",
+    id: "toolu_2",
+    name: "mcp__kb25__kb_write_asset",
+    input,
+  });
+  // As 2.1.334 printed them: the call's id and name come first, its input after.
+  assert.deepEqual(
+    read(
+      streamed({ type: "message_start", message: { role: "assistant" } }),
+      streamed({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }),
+      streamed({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "" } }),
+      streamed({ type: "content_block_stop", index: 0 }),
+      streamed({
+        type: "content_block_start",
+        index: 1,
+        content_block: { type: "tool_use", id: "toolu_2", name: "mcp__kb25__kb_write_asset", input: {} },
+      }),
+      input(1, ""),
+      input(1, '{"space": "quant'),
+      input(1, 'um", "na'),
+      input(1, 'me": "figures/wave.svg", "content": "<svg viewBox=\\"0 0 1'),
+      input(1, '0 10\\">…</svg>"}'),
+      streamed({ type: "content_block_stop", index: 1 }),
+      // Only a call's own block is read as its input.
+      input(1, '{"space": "elsewhere"}')
+    ),
+    [
+      { type: "thinking" },
+      call({}),
+      call({ space: "quantum" }),
+      call({ space: "quantum", name: "figures/wave.svg" }),
+      call({ space: "quantum", name: "figures/wave.svg", content: '<svg viewBox="0 0 10 10">…</svg>' }),
+    ]
+  );
+});
+
+test("a JSON object arriving in pieces is read a field at a time, each once it is whole", () => {
+  const whole = { slug: "demo/a", limit: 12, tags: ["x", "y]"], where: { at: "}" }, text: 'say "hi" \\', last: true };
+  const json = JSON.stringify(whole, null, 1);
+  const into: Record<string, unknown> = {};
+  let next = 0;
+  const known: Record<number, string[]> = {};
+  for (let n = 0; n <= json.length; n++) {
+    next = readFields(json.slice(0, n), next, into);
+    // Never a field half-written.
+    for (const key of Object.keys(into)) assert.deepEqual(into[key], whole[key as keyof typeof whole]);
+    known[n] = Object.keys(into);
+  }
+  assert.deepEqual(into, whole);
+  // A number is whole only once something follows it.
+  const twelve = json.indexOf("12") + 2;
+  assert.deepEqual(known[twelve], ["slug"]);
+  assert.deepEqual(known[twelve + 1], ["slug", "limit"]);
+  // The short fields are known while the text after them is still arriving.
+  assert.deepEqual(known[json.indexOf("say") + 3], ["slug", "limit", "tags", "where"]);
+  // A field that could set a prototype is only a field.
+  const odd: Record<string, unknown> = {};
+  readFields('{"__proto__": {"slug": "x"}, "a": 1}', 0, odd);
+  assert.deepEqual(Object.keys(odd), ["__proto__", "a"]);
+  assert.equal(odd.slug, undefined);
 });
 
 test("a tool result given as a plain string, and an error result, keep their text", () => {
@@ -253,30 +330,30 @@ test("a tool result given as a plain string, and an error result, keep their tex
     message: { content: [{ type: "tool_result", tool_use_id: "t", is_error: true, content: "Unknown space: x" }] },
     parent_tool_use_id: null,
   });
-  assert.deepEqual(parseLine(line), [{ type: "tool_result", toolUseId: "t", isError: true, text: "Unknown space: x" }]);
+  assert.deepEqual(read(line), [{ type: "tool_result", toolUseId: "t", isError: true, text: "Unknown space: x" }]);
 });
 
 test("noise, framing, and subagent chatter yield nothing", () => {
-  assert.deepEqual(parseLine("Waiting for background work to finish"), []);
-  assert.deepEqual(parseLine('{"type":"rate_limit_event"}'), []);
-  assert.deepEqual(parseLine('{"type":"system","subtype":"status","status":"requesting"}'), []);
+  assert.deepEqual(read("Waiting for background work to finish"), []);
+  assert.deepEqual(read('{"type":"rate_limit_event"}'), []);
+  assert.deepEqual(read('{"type":"system","subtype":"status","status":"requesting"}'), []);
   assert.deepEqual(
-    parseLine(JSON.stringify({ type: "stream_event", event: { type: "message_stop" }, parent_tool_use_id: null })),
+    read(JSON.stringify({ type: "stream_event", event: { type: "message_stop" }, parent_tool_use_id: null })),
     []
   );
   const sub = JSON.parse(TOOL_USE);
   sub.parent_tool_use_id = "toolu_parent";
-  assert.deepEqual(parseLine(JSON.stringify(sub)), []);
+  assert.deepEqual(read(JSON.stringify(sub)), []);
 });
 
 test("a retry becomes a notice for the activity line", () => {
   const line = JSON.stringify({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10, error: "overloaded" });
-  assert.deepEqual(parseLine(line), [{ type: "notice", text: "Claude is busy; trying again (2 of 10)…" }]);
+  assert.deepEqual(read(line), [{ type: "notice", text: "Claude is busy; trying again (2 of 10)…" }]);
 });
 
 test("a failed result with no text says what kind of failure it was", () => {
   const line = JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true, session_id: "s-1" });
-  assert.deepEqual(parseLine(line), [{ type: "result", isError: true, text: "Claude Code reported error_max_turns." }]);
+  assert.deepEqual(read(line), [{ type: "result", isError: true, text: "Claude Code reported error_max_turns." }]);
 });
 
 test("a turn writes the prompt to stdin and streams the events it prints", async () => {

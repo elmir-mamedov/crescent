@@ -210,20 +210,65 @@ export function parseClaudeModels(stdout: string): ModelOption[] | null {
 }
 
 /**
- * The events in one line of stream-json output. Lines that are not JSON, and
- * kinds the chat has no use for (status pings, rate-limit notices, message
- * framing), yield nothing; so does anything a subagent said.
+ * A reader for one turn's stream-json output: each line in, the events it
+ * means out. Lines that are not JSON, and kinds the chat has no use for
+ * (status pings, rate-limit notices, message framing), yield nothing; so does
+ * anything a subagent said. Stateful, because a tool call's input arrives in
+ * pieces; use a new one per turn.
  */
-export function parseLine(line: string): AgentEvent[] {
-  let raw: Json;
-  try {
-    raw = JSON.parse(line) as Json;
-  } catch {
-    return [];
-  }
-  if (!raw || typeof raw !== "object") return [];
-  if ("parent_tool_use_id" in raw && raw.parent_tool_use_id != null) return [];
+export function claudeReader(): (line: string) => AgentEvent[] {
+  // The tool calls of the message streaming now, by block index: the input
+  // so far, the fields complete in it, and where reading it picks up.
+  const calls = new Map<number, { id: string; name: string; json: string; input: Record<string, unknown>; next: number }>();
 
+  const streamEvent = (event: Json): AgentEvent[] => {
+    const index = Number(event.index);
+    switch (event.type) {
+      case "message_start":
+        calls.clear();
+        return [];
+      case "content_block_start": {
+        const block = (event.content_block ?? {}) as Json;
+        if (block.type === "thinking" || block.type === "redacted_thinking") return [{ type: "thinking" }];
+        if (block.type !== "tool_use" || typeof block.id !== "string") return [];
+        const call = { id: block.id, name: String(block.name ?? ""), json: "", input: {}, next: 0 };
+        calls.set(index, call);
+        return [{ type: "tool_call", id: call.id, name: call.name, input: {} }];
+      }
+      case "content_block_delta": {
+        const delta = (event.delta ?? {}) as Json;
+        if (delta.type === "text_delta" && typeof delta.text === "string") return [{ type: "text", text: delta.text }];
+        const call = calls.get(index);
+        if (!call || delta.type !== "input_json_delta" || typeof delta.partial_json !== "string") return [];
+        call.json += delta.partial_json;
+        const next = readFields(call.json, call.next, call.input);
+        if (next === call.next) return [];
+        call.next = next;
+        return [{ type: "tool_call", id: call.id, name: call.name, input: { ...call.input } }];
+      }
+      case "content_block_stop":
+        calls.delete(index);
+        return [];
+      default:
+        return [];
+    }
+  };
+
+  return (line) => {
+    let raw: Json;
+    try {
+      raw = JSON.parse(line) as Json;
+    } catch {
+      return [];
+    }
+    if (!raw || typeof raw !== "object") return [];
+    if ("parent_tool_use_id" in raw && raw.parent_tool_use_id != null) return [];
+    return raw.type === "stream_event" ? streamEvent((raw.event ?? {}) as Json) : wholeEvent(raw);
+  };
+}
+
+/** The events in a line that is not a piece of a message being streamed. */
+function wholeEvent(raw: Json): AgentEvent[] {
   switch (raw.type) {
     case "system": {
       if (raw.subtype === "init") return [{ type: "init", sessionId: String(raw.session_id ?? "") }];
@@ -234,14 +279,6 @@ export function parseLine(line: string): AgentEvent[] {
             text: `Claude is busy; trying again (${Number(raw.attempt ?? 0)} of ${Number(raw.max_retries ?? 0)})…`,
           },
         ];
-      }
-      return [];
-    }
-    case "stream_event": {
-      const event = raw.event as Json | undefined;
-      const delta = event?.delta as Json | undefined;
-      if (event?.type === "content_block_delta" && delta?.type === "text_delta" && typeof delta.text === "string") {
-        return [{ type: "text", text: delta.text }];
       }
       return [];
     }
@@ -296,6 +333,82 @@ function resultText(content: unknown): string {
     .join("\n");
 }
 
+/**
+ * Read on through a JSON object that is arriving in pieces, `json` so far:
+ * from `from` (0 at first), add each field now complete to `into`, and return
+ * where to pick up once more of it has arrived. A field is complete once its
+ * value is; one whose value is still being written waits, so a slug or a file
+ * name is never read half-written, while the long text after it is.
+ */
+export function readFields(json: string, from: number, into: Record<string, unknown>): number {
+  let next = from;
+  for (;;) {
+    let i = skipSpace(json, next);
+    if (json[i] !== (next === 0 ? "{" : ",")) return next;
+    const keyStart = skipSpace(json, i + 1);
+    const keyEnd = json[keyStart] === '"' ? stringEnd(json, keyStart) : -1;
+    if (keyEnd < 0) return next;
+    i = skipSpace(json, keyEnd);
+    if (json[i] !== ":") return next;
+    const valueStart = skipSpace(json, i + 1);
+    const valueEnd = jsonValueEnd(json, valueStart);
+    if (valueEnd < 0) return next;
+    try {
+      const key = JSON.parse(json.slice(keyStart, keyEnd)) as string;
+      const value = JSON.parse(json.slice(valueStart, valueEnd)) as unknown;
+      Object.defineProperty(into, key, { value, enumerable: true, writable: true, configurable: true });
+    } catch {
+      return next;
+    }
+    next = valueEnd;
+  }
+}
+
+function skipSpace(json: string, i: number): number {
+  while (i < json.length && " \t\n\r".includes(json[i])) i++;
+  return i;
+}
+
+/** Just past the string that opens at `start`, or -1 while it is unfinished. */
+function stringEnd(json: string, start: number): number {
+  for (let quote = json.indexOf('"', start + 1); quote >= 0; quote = json.indexOf('"', quote + 1)) {
+    let backslashes = 0;
+    while (json[quote - 1 - backslashes] === "\\") backslashes++;
+    if (backslashes % 2 === 0) return quote + 1;
+  }
+  return -1;
+}
+
+/**
+ * Just past the JSON value that starts at `start`, or -1 while it is
+ * unfinished. A number or a literal is finished only once something follows
+ * it, since more digits may be on the way.
+ */
+function jsonValueEnd(json: string, start: number): number {
+  const first = json[start];
+  if (first === undefined) return -1;
+  if (first === '"') return stringEnd(json, start);
+  if (first === "{" || first === "[") {
+    let depth = 0;
+    for (let i = start; i < json.length; i++) {
+      const c = json[i];
+      if (c === '"') {
+        const end = stringEnd(json, i);
+        if (end < 0) return -1;
+        i = end - 1;
+      } else if (c === "{" || c === "[") {
+        depth++;
+      } else if ((c === "}" || c === "]") && --depth === 0) {
+        return i + 1;
+      }
+    }
+    return -1;
+  }
+  let end = start;
+  while (end < json.length && !",}] \t\n\r".includes(json[end])) end++;
+  return end < json.length ? end : -1;
+}
+
 export interface TurnOptions {
   claudePath: string;
   sessionId: string;
@@ -319,7 +432,7 @@ export function startTurn(options: TurnOptions): Turn {
     args: turnArgs(options),
     cwd: options.cwd,
     input: turnInput(options.text, options.images),
-    readLine: parseLine,
+    readLine: claudeReader(),
     onEvent: options.onEvent,
     spawnImpl: options.spawnImpl,
   });
