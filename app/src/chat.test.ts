@@ -20,6 +20,7 @@ import {
 } from "./chat.js";
 import type { PageNode } from "./content.js";
 import { PROSE_STYLE } from "./read-me.js";
+import { threadInstructionsNonce } from "./space-instructions.js";
 import { makeTempKb } from "./test-helpers.js";
 
 const ID = "0b6f3a52-6d3e-4b8e-9a51-2f6c1d9e7a10";
@@ -515,6 +516,7 @@ test("a chat-only turn stores the question and the answer, and no report", async
       assert.match(options.text, /\n\nwhat is an incentive model\?$/);
       assert.equal(options.prompt, CHAT_PROMPT);
       assert.equal(options.mcp.env.KB25_COMMIT_VIA, "chat");
+      assert.equal(options.mcp.env.KB25_INSTRUCTIONS_NONCE, threadInstructionsNonce(ID));
 
       const thread = await chat.thread(ID);
       assert.equal(thread?.title, "what is an incentive model?");
@@ -561,6 +563,9 @@ test("a writing turn ends with a report of the pages, and the next turn resumes 
       const events = await finished(chat, ID);
 
       assert.equal(fake.calls[1].session.resume, true);
+      // The thread's tokens, so the space instructions token from the first turn still works.
+      assert.equal(fake.calls[1].mcp.env.KB25_INSTRUCTIONS_NONCE, fake.calls[0].mcp.env.KB25_INSTRUCTIONS_NONCE);
+      assert.equal(fake.calls[1].mcp.env.KB25_READ_ME_TOKEN, fake.calls[0].mcp.env.KB25_READ_ME_TOKEN);
       assert.ok(events.some((e) => e.type === "activity" && e.text === "Writing “Incentive model”…"));
       const thread = await chat.thread(ID);
       const last = thread?.messages.at(-1);
