@@ -174,6 +174,42 @@ test("a commit that fails leaves the write in place and reports why", async () =
   }
 });
 
+test("a commit that fails is logged with its writer and git's reason, and not the page", async () => {
+  const kb = await makeTempKb();
+  try {
+    const content = new Content(kb.dir);
+    const real = makeGit(kb.dir);
+    // As a failed git run rejects: the command first, then what git printed.
+    const failure = Object.assign(
+      new Error("Command failed: git commit -m Create docs/secret-plans.md via web -- docs/secret-plans.md\nhint: …"),
+      { stderr: "hint: a hint first\nfatal: Unable to create '.git/index.lock': File exists.\n\nAnother git process seems to be running.\n" }
+    );
+    const failing = {
+      ...real,
+      commitFiles: async () => {
+        throw failure;
+      },
+    };
+    await makeKbWrites({ content, git: real, via: "test" }).createSpace("Docs");
+    const lines: string[] = [];
+    const log = { info() {}, warn() {}, error: (message: string) => lines.push(message) };
+    const writes = makeKbWrites({ content, git: failing, via: "web", log });
+
+    const written = await writes.createPage("docs", "Secret plans", "# Secret plans\n");
+    assert.match(written.commitError ?? "", /^Command failed/);
+    assert.deepEqual(lines, ["a write via web was saved but not committed: fatal: Unable to create '.git/index.lock': File exists."]);
+
+    // An error of git.ts's own, with nothing from git, is given as it is.
+    failing.commitFiles = async () => {
+      throw new Error("Refusing to commit a file outside its space repo.");
+    };
+    await writes.createPage("docs", "Other", "# Other\n");
+    assert.equal(lines[1], "a write via web was saved but not committed: Refusing to commit a file outside its space repo.");
+  } finally {
+    await kb.cleanup();
+  }
+});
+
 test("addImages commits an image read from disk, and a second copy under a name of its own", async () => {
   await withSpace(async ({ kb, writes, repo }) => {
     const source = path.join(kb.dir, "plot.png");

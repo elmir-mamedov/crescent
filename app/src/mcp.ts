@@ -34,6 +34,8 @@ import {
 } from "./space-instructions.js";
 import { syncFromEnv } from "./sync.js";
 import { loadEnvFile } from "./env-file.js";
+import { makeLogs, toFile, toStderr } from "./log.js";
+import { findInstall } from "./update.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const USER_ENV_FILE = path.join(
@@ -82,8 +84,14 @@ const content = new Content(KB_DIR);
 // repos as the web server, so it hooks the same commit callback.
 const sync = syncFromEnv(KB_DIR);
 const git = makeGit(KB_DIR, sync ? (repoRoot) => sync.notifyCommit(repoRoot) : undefined);
+// A write saved but not committed is logged where the web server's are: in an
+// installed copy's kb25.log, which a report's log tail carries, or else on
+// stderr, which the client keeps. Nothing else of this server's goes there, as
+// every client and every chat turn starts one.
+const install = findInstall(__dirname);
+const logs = makeLogs(install?.version ?? "checkout", install ? toFile(path.join(install.home, "kb25.log")) : toStderr);
 // Every write a tool makes goes through here, which commits it.
-const writes = makeKbWrites({ content, git, via: COMMIT_VIA });
+const writes = makeKbWrites({ content, git, via: COMMIT_VIA, log: logs("kb") });
 
 interface ListedPage {
   slug: string;
