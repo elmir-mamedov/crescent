@@ -19,6 +19,7 @@ import {
   makeInstructionsLedger,
   makeInstructionsTokens,
   missingTokenMessage,
+  threadInstructionsNonce,
   type SpaceInstructions,
 } from "./space-instructions.js";
 import { makeTempKb, pathExists, type TempKb } from "./test-helpers.js";
@@ -232,7 +233,7 @@ test("tokens: the same space and text produce a stable token", () => {
   const a = tokens.tokenFor("de", "Answer in German.");
   assert.equal(a, tokens.tokenFor("de", "Answer in German."));
   assert.equal(tokens.verify("de", "Answer in German.", a), true);
-  assert.match(a, /^[0-9a-z]{13}$/);
+  assert.match(a, /^[0-9a-z]{19}$/);
 });
 
 test("tokens: a wrong or missing token fails", () => {
@@ -275,6 +276,30 @@ test("tokens: a token from another session does not carry over", () => {
   const second = makeInstructionsTokens();
   const fromFirst = first.tokenFor("de", "Answer in German.");
   assert.equal(second.verify("de", "Answer in German.", fromFirst), false);
+});
+
+test("feedback #75: a chat thread's turns share their tokens, which another thread's do not", () => {
+  // Each turn starts a server of its own, with the thread's nonce.
+  const turn1 = makeInstructionsTokens(threadInstructionsNonce("thread-a"));
+  const turn2 = makeInstructionsTokens(threadInstructionsNonce("thread-a"));
+  const other = makeInstructionsTokens(threadInstructionsNonce("thread-b"));
+  const token = turn1.tokenFor("de", "Answer in German.");
+  assert.equal(turn2.verify("de", "Answer in German.", token), true);
+  assert.equal(other.verify("de", "Answer in German.", token), false);
+});
+
+test("feedback #75: a refused token is said to be out of date only when the text changed", () => {
+  const tokens = makeInstructionsTokens("nonce-a");
+  const before = tokens.tokenFor("de", "Answer in German.");
+  assert.equal(tokens.refusal("de", undefined), "missing");
+  assert.equal(tokens.refusal("de", "  "), "missing");
+  // This session's token for the space, for text since edited.
+  assert.equal(tokens.verify("de", "Answer in Czech.", before), false);
+  assert.equal(tokens.refusal("de", before), "changed");
+  // Another session's, another space's, or no token at all.
+  assert.equal(tokens.refusal("de", makeInstructionsTokens("nonce-b").tokenFor("de", "Answer in German.")), "foreign");
+  assert.equal(tokens.refusal("cz", before), "foreign");
+  assert.equal(tokens.refusal("de", instructions().text), "foreign");
 });
 
 // --- result payloads --------------------------------------------------------
@@ -405,7 +430,7 @@ test("reminder: the two blocks are distinguishable", () => {
 test("missing-token message hands back the text and a working token", () => {
   const tokens = makeInstructionsTokens("nonce-a");
   const instr = instructions();
-  const message = missingTokenMessage(instr, tokens, false);
+  const message = missingTokenMessage(instr, tokens, "missing");
 
   assert.match(message, /has standing instructions/);
   assert.match(message, /Write in plain English/);
@@ -413,11 +438,20 @@ test("missing-token message hands back the text and a working token", () => {
   assert.equal(tokens.verify("de", instr.text, token), true);
 });
 
-test("missing-token message distinguishes stale from never-read", () => {
+test("missing-token message says whether the token is missing, out of date, or not this session's", () => {
   const tokens = makeInstructionsTokens("nonce-a");
   const instr = instructions();
+  const lead = (why: "missing" | "changed" | "foreign") => missingTokenMessage(instr, tokens, why).split("\n")[0];
 
-  assert.match(missingTokenMessage(instr, tokens, true), /out of date/);
-  assert.doesNotMatch(missingTokenMessage(instr, tokens, true), /have not read them/);
-  assert.match(missingTokenMessage(instr, tokens, false), /have not read them/);
+  assert.match(lead("missing"), /have not read them/);
+  assert.match(lead("changed"), /out of date — these instructions changed since you read them/);
+  // Not an edit nobody made.
+  assert.equal(
+    lead("foreign"),
+    `The spaceInstructionsToken you passed is not one crescent gave out for "de": it may be from before crescent's tools restarted, or for another space.`
+  );
+  for (const why of ["missing", "changed", "foreign"] as const) {
+    const token = missingTokenMessage(instr, tokens, why).match(/spaceInstructionsToken: (\S+)$/)?.[1];
+    assert.equal(tokens.verify("de", instr.text, token), true);
+  }
 });

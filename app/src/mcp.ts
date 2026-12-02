@@ -268,8 +268,10 @@ const filterSchema = z.enum(["live", "archived", "all"]);
  * The tokens are per-process, which is per-session: the server is stdio only and
  * the client spawns one process per connection, so a token cannot be carried
  * over from a previous session. See `space-instructions.ts` for why that matters.
+ * crescent's chat starts a server for each turn of a thread and gives it the
+ * thread's own nonce (`threadInstructionsNonce`), so a thread is one session.
  */
-const instructionTokens = makeInstructionsTokens();
+const instructionTokens = makeInstructionsTokens(process.env.KB25_INSTRUCTIONS_NONCE || undefined);
 
 /**
  * Which spaces have already had their instruction text delivered this session,
@@ -329,10 +331,9 @@ async function gateWrite(spaceKey: string, provided: string | undefined) {
   const instructions = await loadSpaceInstructions(content, spaceKey);
   if (!instructions) return null;
   if (instructionTokens.verify(spaceKey, instructions.text, provided)) return null;
-  const stale = typeof provided === "string" && provided.trim() !== "";
   // The refusal hands back the whole text, so it is a delivery like any other.
   instructionLedger.noteDelivered(spaceKey, instructions.text);
-  return errorResult(missingTokenMessage(instructions, instructionTokens, stale));
+  return errorResult(missingTokenMessage(instructions, instructionTokens, instructionTokens.refusal(spaceKey, provided)));
 }
 
 /**

@@ -15,6 +15,7 @@
  */
 import type { PageNode } from "./content.js";
 import { PROSE_STYLE, threadReadMeToken } from "./read-me.js";
+import { threadInstructionsNonce } from "./space-instructions.js";
 import { IMAGE_FORMATS, imageFileName } from "./gallery.js";
 import {
   isEffortName,
@@ -448,9 +449,17 @@ export function makeChat(deps: ChatDeps): Chat {
       const turn = await engine.startTurn({
         path: programPath,
         dir: deps.workDir,
-        // The thread's own read_me token, so that a turn, which starts a new MCP
-        // server, takes the one its conversation was given (read-me.ts).
-        mcp: { ...deps.mcp, env: { ...deps.mcp.env, KB25_READ_ME_TOKEN: threadReadMeToken(thread.id) } },
+        // The thread's own read_me token and space instructions nonce, so that a
+        // turn, which starts a new MCP server, takes the tokens its conversation
+        // was given (read-me.ts, space-instructions.ts).
+        mcp: {
+          ...deps.mcp,
+          env: {
+            ...deps.mcp.env,
+            KB25_READ_ME_TOKEN: threadReadMeToken(thread.id),
+            KB25_INSTRUCTIONS_NONCE: threadInstructionsNonce(thread.id),
+          },
+        },
         prompt: CHAT_PROMPT,
         // An engine that names its own sessions ignores the id of a new one.
         session: sessionId ? { id: sessionId, resume: true } : { id: thread.id, resume: false },

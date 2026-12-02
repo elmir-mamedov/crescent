@@ -141,6 +141,87 @@ test("a chat thread keeps its read_me token across turns, until the guide change
   assert.notEqual(threadReadMeToken("thread-a"), threadReadMeToken("thread-b"));
 });
 
+test("feedback #75: a chat turn writes with the instructions token an earlier turn was given", async () => {
+  const { threadInstructionsNonce } = await import("./space-instructions.js");
+  const kb = await makeTempKb();
+  const README = "thread-read-me";
+  // A turn's server, as the chat starts one: the thread's tokens, or none.
+  const start = async (thread: boolean) => {
+    const client = new Client({ name: "mcp.test", version: "0" });
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", "tsx", path.join(import.meta.dirname, "mcp.ts")],
+        cwd: path.join(import.meta.dirname, ".."),
+        env: {
+          KB_DIR: kb.dir,
+          XDG_CONFIG_HOME: kb.dir,
+          HOME: kb.dir,
+          PATH: process.env.PATH ?? "",
+          GIT_AUTHOR_NAME: "KB25 Test",
+          GIT_AUTHOR_EMAIL: "test@kb25.local",
+          GIT_COMMITTER_NAME: "KB25 Test",
+          GIT_COMMITTER_EMAIL: "test@kb25.local",
+          KB25_READ_ME_TOKEN: README,
+          ...(thread && { KB25_INSTRUCTIONS_NONCE: threadInstructionsNonce("thread-a") }),
+          ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }),
+        },
+        stderr: "ignore",
+      })
+    );
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = (await client.callTool({ name, arguments: { ...args, i_have_seen_read_me: README } })) as {
+        isError?: boolean;
+        content: { type: string; text: string }[];
+      };
+      return { isError: !!result.isError, text: result.content[0]?.text ?? "" };
+    };
+    return { call, close: () => client.close() };
+  };
+  const svg = (n: number) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="${n}"/></svg>\n`;
+  const instructions = path.join(kb.dir, "physics", "_instructions.md");
+  try {
+    const first = await start(true);
+    let token = "";
+    try {
+      assert.equal((await first.call("kb_create_space", { title: "Physics" })).isError, false);
+      await fs.writeFile(instructions, "---\ntitle: Space instructions\n---\nLabel every axis.\n");
+      const read = await first.call("kb_get_space_instructions", { space: "physics" });
+      token = JSON.parse(read.text).token;
+      assert.ok(token, read.text);
+    } finally {
+      await first.close();
+    }
+
+    const second = await start(true);
+    try {
+      const write = (n: number) =>
+        second.call("kb_write_asset", { space: "physics", name: `dot-${n}.svg`, content: svg(n), spaceInstructionsToken: token });
+      const written = await write(1);
+      assert.equal(written.isError, false, written.text);
+      // Out of date only once someone has edited the instructions.
+      await fs.writeFile(instructions, "---\ntitle: Space instructions\n---\nLabel every axis, with units.\n");
+      const edited = await write(2);
+      assert.equal(edited.isError, true);
+      assert.match(edited.text, /^The spaceInstructionsToken for "physics" is out of date/);
+    } finally {
+      await second.close();
+    }
+
+    // A server that is not the thread's never gave the token out, and says so.
+    const elsewhere = await start(false);
+    try {
+      const refused = await elsewhere.call("kb_write_asset", { space: "physics", name: "dot-3.svg", content: svg(3), spaceInstructionsToken: token });
+      assert.equal(refused.isError, true);
+      assert.match(refused.text, /^The spaceInstructionsToken you passed is not one crescent gave out for "physics"/);
+    } finally {
+      await elsewhere.close();
+    }
+  } finally {
+    await kb.cleanup();
+  }
+});
+
 test("read_me's pages module sets a default register", async () => {
   const { readMe, PROSE_STYLE } = await import("./read-me.js");
   const pages = readMe({ modules: ["pages"], withCore: false, token: "t", via: "mcp" });
