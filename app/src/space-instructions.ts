@@ -185,7 +185,17 @@ export interface InstructionsTokens {
   tokenFor(spaceKey: string, text: string): string;
   /** Whether `provided` is the token this session would issue for that text. */
   verify(spaceKey: string, text: string, provided: string | undefined): boolean;
+  /** Why a token that failed `verify` failed. */
+  refusal(spaceKey: string, provided: string | undefined): TokenRefusal;
 }
+
+/**
+ * Why a write's token was refused: there was none; it is this session's for
+ * the space, given out for text the instructions have since lost; or it is
+ * not one this session gave out for the space at all (one from before the
+ * server restarted, or for another space).
+ */
+export type TokenRefusal = "missing" | "changed" | "foreign";
 
 /**
  * Proof-of-read tokens: the mechanism that makes "the model saw this space's
@@ -199,30 +209,33 @@ export interface InstructionsTokens {
  *   guessed or derived from the text alone.
  * - **Not memorisable across sessions.** The nonce is new per process, so a token
  *   remembered from a previous session fails. The instructions must be in *this*
- *   session's context.
+ *   session's context. A chat thread is one session over many processes: each
+ *   of its turns starts a server, and the chat hands every one the thread's
+ *   own nonce (`threadInstructionsNonce`), so a token outlasts the turn that
+ *   gave it.
  * - **Freshness, for free.** The text is an input, so editing the file changes
  *   every valid token. An outstanding token stops verifying the moment a person
  *   saves a change, forcing a re-read. Injection alone cannot promise that.
+ *
+ * A token opens with a part that depends on the nonce and the space alone, so a
+ * refusal can tell an edit since the read from a token this session never gave
+ * out, and say which it was.
  *
  * Verification is stateless — recompute and compare — so there is no issued-token
  * table to keep. Module-level session state is safe here: the MCP server is stdio
  * only, one process per client.
  */
 export function makeInstructionsTokens(nonce = randomBytes(16).toString("hex")): InstructionsTokens {
-  const tokenFor = (spaceKey: string, text: string): string =>
-    BigInt(
-      "0x" +
-        createHash("sha256")
-          .update(nonce)
-          .update("\0")
-          .update(spaceKey)
-          .update("\0")
-          .update(text)
-          .digest("hex")
-          .slice(0, 16)
-    )
+  const digest = (...parts: string[]): string => {
+    const hash = createHash("sha256").update(nonce);
+    for (const part of parts) hash.update("\0").update(part);
+    return BigInt("0x" + hash.digest("hex").slice(0, 16))
       .toString(36)
       .padStart(13, "0");
+  };
+  // The low digits: the high ones of a padded number are mostly zeros.
+  const sessionPart = (spaceKey: string): string => digest(spaceKey).slice(-6);
+  const tokenFor = (spaceKey: string, text: string): string => sessionPart(spaceKey) + digest(spaceKey, text);
 
   return {
     tokenFor,
@@ -233,7 +246,21 @@ export function makeInstructionsTokens(nonce = randomBytes(16).toString("hex")):
       // gates prose quality, not a secret.
       return provided.trim() === expected;
     },
+    refusal(spaceKey, provided) {
+      const token = provided?.trim();
+      if (!token) return "missing";
+      return token.startsWith(sessionPart(spaceKey)) ? "changed" : "foreign";
+    },
   };
+}
+
+/**
+ * The nonce for a chat thread's tokens. Each turn of a thread starts its own
+ * MCP server, and the agent resumes the conversation in which it read a
+ * space's instructions, so its tokens must stay good from one turn to the next.
+ */
+export function threadInstructionsNonce(threadId: string): string {
+  return createHash("sha256").update(`kb25 space instructions\n${threadId}`).digest("hex");
 }
 
 /** The `spaceInstructions` block attached to a space-scoped tool result. */
@@ -361,17 +388,21 @@ export function instructionsReminder(
 /**
  * The error returned when a write into an instructed space arrives without a
  * valid token. Carries the current text *and* a usable token, so exactly one
- * retry always succeeds.
+ * retry always succeeds. It says why the token failed only as far as the
+ * server can tell: an edit to the instructions is named only when there was one.
  */
 export function missingTokenMessage(
   instructions: SpaceInstructions,
   tokens: InstructionsTokens,
-  stale: boolean
+  why: TokenRefusal
 ): string {
-  const token = tokens.tokenFor(instructions.spaceKey, instructions.text);
-  const lead = stale
-    ? `The spaceInstructionsToken for "${instructions.spaceKey}" is out of date — these instructions changed since you read them.`
-    : `Space "${instructions.spaceKey}" has standing instructions that govern what you write there, and you have not read them in this session.`;
+  const space = instructions.spaceKey;
+  const token = tokens.tokenFor(space, instructions.text);
+  const lead = {
+    missing: `Space "${space}" has standing instructions that govern what you write there, and you have not read them in this session.`,
+    changed: `The spaceInstructionsToken for "${space}" is out of date — these instructions changed since you read them.`,
+    foreign: `The spaceInstructionsToken you passed is not one crescent gave out for "${space}": it may be from before crescent's tools restarted, or for another space.`,
+  }[why];
   return [
     lead,
     "",
