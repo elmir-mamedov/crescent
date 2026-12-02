@@ -40,7 +40,7 @@ export async function forwardMovedPort({
   });
   try {
     await forwarder.listen({ host, port: from });
-    log.info(`forwarding port ${from}, which KB25 moved from, for 5 minutes`);
+    log.info(`forwarding port ${from}, which crescent moved from, for 5 minutes`);
     setTimeout(() => void forwarder.close(), 5 * 60_000).unref();
   } catch {
     // Something else took the old port; there is nothing to forward.
