@@ -162,7 +162,7 @@ const app = Fastify({
 const updateCheck = !/^(0|false|no|off)$/i.test(process.env.KB25_UPDATE_CHECK?.trim() ?? "");
 const updater =
   install && updateCheck
-    ? makeUpdater({ install, releasesUrl: process.env.KB25_RELEASES_URL || DEFAULT_RELEASES_URL })
+    ? makeUpdater({ install, releasesUrl: process.env.KB25_RELEASES_URL || DEFAULT_RELEASES_URL, log: logs("update") })
     : null;
 
 // Feedback to the developer (feedback.ts), sent through the relay or queued

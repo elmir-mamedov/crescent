@@ -281,6 +281,41 @@ test("an installer that quits while this server still runs marks the update fail
   }
 });
 
+test("an update logs that it started, and why it failed while this server still runs", async () => {
+  const tmp = await makeTempKb();
+  try {
+    // A child of its own for each try.
+    const children: EventEmitter[] = [];
+    const spawn = () => {
+      children.push(Object.assign(new EventEmitter(), { unref() {} }));
+      return children.at(-1) as never;
+    };
+    const lines: string[] = [];
+    const log = { info: (m: string) => lines.push(`info ${m}`), warn() {}, error: (m: string) => lines.push(`error ${m}`) };
+    const target = install(tmp.dir);
+    const updater = makeUpdater({ install: target, releasesUrl: RELEASES, fetch: fakeFetch("0.3.0").impl, spawn, log });
+    await updater.start();
+    children[0].emit("exit", 1, null);
+    await updater.start();
+    children[1].emit("exit", null, "SIGKILL");
+    // No installer ran at all: update.log, which the page points to, says why as well.
+    await updater.start();
+    children[2].emit("error", new Error("spawn powershell.exe ENOENT"));
+    assert.deepEqual(lines, [
+      "info updating to 0.3.0",
+      "error the update to 0.3.0 failed: the installer exited with code 1 (its output is in update.log)",
+      "info updating to 0.3.0",
+      "error the update to 0.3.0 failed: the installer was ended by SIGKILL (its output is in update.log)",
+      "info updating to 0.3.0",
+      "error the update to 0.3.0 failed: could not run the installer: spawn powershell.exe ENOENT",
+    ]);
+    assert.equal(await fs.readFile(target.logFile, "utf8"), "crescent could not run the installer: spawn powershell.exe ENOENT\n");
+    assert.equal((await updater.status()).state, "failed");
+  } finally {
+    await tmp.cleanup();
+  }
+});
+
 test("on Windows the update runs install.ps1 in a hidden PowerShell", async () => {
   const tmp = await makeTempKb();
   try {
@@ -298,6 +333,8 @@ test("on Windows the update runs install.ps1 in a hidden PowerShell", async () =
     assert.ok(args.includes("-NonInteractive") && args.includes("Hidden"));
     const script = Buffer.from(args[args.indexOf("-EncodedCommand") + 1], "base64").toString("utf16le");
     assert.match(script, /irm 'https:\/\/example\.test\/releases\/latest\/download\/install\.ps1' \| iex/);
+    // A download or installer that fails says why in update.log, rather than leaving it empty.
+    assert.match(script, /catch \{ Write-Output "crescent could not download or run the installer: \$_"; \$code = 1 \}/);
     assert.match(script, /if \(\$code\) \{ & 'C:\\KB25\\node\\node\.exe' 'C:\\KB25\\app\\installer\\launcher\.mjs' \}/);
     assert.match(script, /exit \$code$/);
     assert.equal(options.windowsHide, true);
