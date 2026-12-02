@@ -145,7 +145,7 @@ const git: typeof kbGit = {
   },
 };
 // Every write the viewer makes goes through here, which commits it.
-const writes = makeKbWrites({ content, git, via: "web" });
+const writes = makeKbWrites({ content, git, via: "web", log: logs("kb") });
 // TRUST_PROXY only when the viewer really does sit behind one: it makes Fastify
 // believe `x-forwarded-*`, which is what lets `req.protocol` and `req.ip` report
 // the client rather than the proxy. Believing those headers unproxied would let

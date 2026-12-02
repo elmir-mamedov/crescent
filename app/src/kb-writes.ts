@@ -11,7 +11,8 @@
  *
  * A write that fails throws, and nothing was written. A write whose commit fails
  * has still landed on disk, so it resolves with `commitError` set instead: the
- * caller still has the mutation and can say what was saved.
+ * caller still has the mutation and can say what was saved. It is logged too,
+ * with the writer and git's reason, but not the subject, which names the page.
  */
 
 import type {
@@ -28,6 +29,7 @@ import type {
 } from "./content.js";
 import { deleteImage, saveImage, type ImageDeletion, type SavedImage } from "./gallery.js";
 import type { Git } from "./git.js";
+import { firstLine, silentLog, type Log } from "./log.js";
 import {
   applyPageLabels,
   colorOf,
@@ -69,11 +71,19 @@ export interface KbWritesDeps {
   git: Pick<Git, "commitFiles" | "commitMovedPaths" | "kbRelPath" | "initSpaceRepo">;
   /** Who is writing, for the end of every commit subject: `web`, `mcp`, `chat`. */
   via: string;
+  /** Where a write that was saved but not committed is said. */
+  log?: Log;
 }
 
 export type KbWrites = ReturnType<typeof makeKbWrites>;
 
-export function makeKbWrites({ content, git, via }: KbWritesDeps) {
+export function makeKbWrites({ content, git, via, log = silentLog }: KbWritesDeps) {
+  /** Log a commit that failed, and say why for the caller. */
+  function commitFailed(err: unknown): string {
+    log.error(`a write via ${via} was saved but not committed: ${gitReason(err)}`);
+    return errorMessage(err);
+  }
+
   /**
    * Commit `fsPaths` with `subject`. `moved` stages deletions and additions
    * alike (`git add -A`), which a rename or a leaf promotion needs. No paths
@@ -93,7 +103,7 @@ export function makeKbWrites({ content, git, via }: KbWritesDeps) {
         : await git.commitFiles(fsPaths, message);
       return { mutation, commit };
     } catch (err) {
-      return { mutation, commit: null, commitError: errorMessage(err) };
+      return { mutation, commit: null, commitError: commitFailed(err) };
     }
   }
 
@@ -147,7 +157,7 @@ export function makeKbWrites({ content, git, via }: KbWritesDeps) {
       try {
         await git.initSpaceRepo(mutation.slug);
       } catch (err) {
-        return { mutation, commit: null, commitError: errorMessage(err) };
+        return { mutation, commit: null, commitError: commitFailed(err) };
       }
       return record(
         mutation,
@@ -383,4 +393,18 @@ function subjectSafe(name: string): string {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Why git failed, in a line. A failed git run's message starts with the
+ * command, commit subject and paths included, so the reason is taken from
+ * what git printed: its `fatal:` or `error:` line, or else its first.
+ */
+function gitReason(err: unknown): string {
+  const stderr = (err as { stderr?: unknown } | null)?.stderr;
+  if (typeof stderr === "string" && stderr.trim()) {
+    const lines = stderr.split(/\r?\n/).filter((line) => line.trim());
+    return firstLine(lines.find((line) => /^(fatal|error):/.test(line)) ?? lines[0]);
+  }
+  return firstLine(errorMessage(err));
 }
