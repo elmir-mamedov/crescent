@@ -28,7 +28,7 @@ export function registerDesktopRoutes(app: FastifyInstance, { desktop, chat, shu
   let quitWhenChatEnds = false;
   const windows = new Set<NodeJS.WritableStream & { end(): unknown }>();
   chat.onIdle(() => {
-    if (quitWhenChatEnds) void shutdown("KB25 window closed");
+    if (quitWhenChatEnds) void shutdown("crescent window closed");
   });
   if (desktop) {
     app.addHook("onRequest", async (req) => {
@@ -40,10 +40,10 @@ export function registerDesktopRoutes(app: FastifyInstance, { desktop, chat, shu
       const windowClosed = (req.query as { when?: string }).when === "idle";
       if (windowClosed && chat.activeCount() > 0) {
         quitWhenChatEnds = true;
-        log.info("KB25 window closed; quitting once the chat reply ends");
+        log.info("crescent window closed; quitting once the chat reply ends");
       } else {
         reply.raw.once("finish", () =>
-          void (windowClosed ? shutdown("KB25 window closed") : shutdown("quit from the page", true))
+          void (windowClosed ? shutdown("crescent window closed") : shutdown("quit from the page", true))
         );
       }
       return reply.code(202).send({ ok: true });
@@ -59,7 +59,7 @@ export function registerDesktopRoutes(app: FastifyInstance, { desktop, chat, shu
       reply.raw.on("close", () => windows.delete(reply.raw));
       // From here the power button reaches it. The release smoke test waits for
       // these words before pressing it (scripts/smoke-installed.mjs).
-      log.info("KB25 window connected");
+      log.info("crescent window connected");
     });
   }
 
