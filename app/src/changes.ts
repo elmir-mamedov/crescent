@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { silentLog, type Log } from "./log.js";
 
 /**
  * The KB as it changes on disk, for the pages open in the viewer (feedback
@@ -32,6 +33,8 @@ export interface ChangeFeedOptions {
   ownMs?: number;
   /** How many batches are kept for pages catching up. */
   keep?: number;
+  /** Where it says it has stopped watching. */
+  log?: Log;
 }
 
 /**
@@ -67,6 +70,7 @@ export class ChangeFeed {
   private own = new Map<string, number>();
   private listeners = new Set<(batch: ChangeBatch) => void>();
   private watcher: fs.FSWatcher | null = null;
+  private readonly logger: Log;
 
   constructor(root: string, options: ChangeFeedOptions = {}) {
     this.root = path.resolve(root);
@@ -74,6 +78,7 @@ export class ChangeFeed {
     this.maxWaitMs = options.maxWaitMs ?? 1000;
     this.ownMs = options.ownMs ?? 2000;
     this.keep = options.keep ?? 100;
+    this.logger = options.log ?? silentLog;
   }
 
   /** Where the feed is now: a page rendered at this point asks for what comes after it. */
@@ -188,6 +193,6 @@ export class ChangeFeed {
     this.watcher?.close();
     this.watcher = null;
     const reason = err instanceof Error ? err.message : String(err);
-    console.warn(`Open pages won't follow changes to the KB: ${reason}`);
+    this.logger.warn(`open pages won't follow changes to the KB: ${reason}`);
   }
 }

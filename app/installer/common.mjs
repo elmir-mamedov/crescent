@@ -14,8 +14,8 @@
 //   webview/       the Windows window's browser data (cookies, localStorage)
 //   .env           settings, kept across updates; server.mjs and mcp.mjs read it
 //                  as their ../../.env
-//   kb25.log       server output, and the timed lines of the launcher and of
-//                  KB25.exe (logLine)
+//   kb25.log       the log: the server's output, and the lines of the launcher
+//                  and the installer (logLine) and of KB25.exe (Program.Log)
 //   server.pid     the running server, so updates and removal can stop it
 //   updated.json   the last update, {"from","to"}, which the new version's pages
 //                  announce until the person closes that card (src/update.ts)
@@ -144,15 +144,21 @@ export async function isUp(url) {
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Add a line to `file` (kb25.log), with the time, for what the server can't
- * write itself: the launcher's own doings, which no window shows, since both
- * throw away what it prints to stderr. KB25.exe writes its lines the same way
- * (Program.Log). Appended, so each lands whole beside the server's output, and
- * never thrown: a log that can't be written mustn't stop crescent starting.
+ * Add a line to kb25.log in the server's shape (src/log.ts): the time in UTC,
+ * the level, the part of crescent that wrote it and the version in app/, then
+ * the message. For what the server can't write itself: the launcher's own
+ * doings, which no window shows, since both throw away what it prints to
+ * stderr, and the installer's. Appended, so each lands whole beside the
+ * server's output, and never thrown: a log that can't be written mustn't stop
+ * crescent starting.
  */
-export function logLine(file, message) {
+export function logLine(p, level, part, message) {
+  let version = "unknown";
   try {
-    fs.appendFileSync(file, `${new Date().toISOString()} ${message}\n`);
+    version = fs.readFileSync(path.join(p.app, "VERSION"), "utf8").trim() || version;
+  } catch {}
+  try {
+    fs.appendFileSync(p.logFile, `${new Date().toISOString()} ${level.toUpperCase()} ${part} ${version} ${message}\n`);
   } catch {}
 }
 

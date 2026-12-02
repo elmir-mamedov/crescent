@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { run } from "./child.js";
+import type { Log } from "./log.js";
 
 /**
  * Peer-to-peer git sync for the per-space repos: pull on startup, push after
@@ -265,11 +266,13 @@ export function envNumber(name: string, fallback: number): number {
  * Build a {@link Sync} from the environment, or `null` when `KB_SYNC` is unset.
  * Off by default, so the sync layer changes nothing until it is opted into —
  * shared by the web server and the MCP server, which both write to the KB.
+ * Warnings go to `log`, the web server's, or to stderr without one.
  */
-export function syncFromEnv(kbDir: string): Sync | null {
+export function syncFromEnv(kbDir: string, log?: Log): Sync | null {
   if (!envFlag("KB_SYNC")) return null;
   return makeSync(kbDir, {
     debounceMs: envNumber("KB_SYNC_DEBOUNCE_MS", 5_000),
     timeoutMs: envNumber("KB_SYNC_TIMEOUT_MS", 20_000),
+    log: log && ((message) => log.warn(message)),
   });
 }

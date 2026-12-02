@@ -10,7 +10,7 @@ type Started = { ok: true; ms: number } | { ok: false; reason: string };
 async function installerCommon() {
   const url = new URL("../installer/common.mjs", import.meta.url).href;
   return (await import(url)) as {
-    logLine(file: string, message: string): void;
+    logLine(p: { app: string; logFile: string }, level: string, part: string, message: string): void;
     startServer(
       p: { home: string; node: string; server: string; logFile: string },
       url: string,
@@ -50,17 +50,22 @@ async function withServer(script: string, run: (p: { home: string; node: string;
 
 const never = async () => false;
 
-test("the launcher's log lines carry the time, and an unwritable log is no error", async () => {
+test("the launcher's log lines are the server's shape, and an unwritable log is no error", async () => {
   const tmp = await makeTempKb();
   try {
     const { logLine } = await installerCommon();
-    const file = path.join(tmp.dir, "kb25.log");
-    await fs.writeFile(file, "KB viewer running\n");
-    logLine(file, "KB25 launcher: started the server");
-    const lines = (await fs.readFile(file, "utf8")).split("\n");
-    assert.equal(lines[0], "KB viewer running");
-    assert.match(lines[1], /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z KB25 launcher: started the server$/);
-    assert.doesNotThrow(() => logLine(path.join(tmp.dir, "missing", "kb25.log"), "lost"));
+    const p = { app: path.join(tmp.dir, "app"), logFile: path.join(tmp.dir, "kb25.log") };
+    await fs.writeFile(p.logFile, "server output\n");
+    // A copy that has no VERSION still logs.
+    logLine(p, "error", "launcher", "gave up");
+    await fs.mkdir(p.app);
+    await fs.writeFile(path.join(p.app, "VERSION"), "0.25.0\n");
+    logLine(p, "info", "launcher", "started the server");
+    const lines = (await fs.readFile(p.logFile, "utf8")).split("\n");
+    assert.equal(lines[0], "server output");
+    assert.match(lines[1], /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z ERROR launcher unknown gave up$/);
+    assert.match(lines[2], /^\S+Z INFO launcher 0\.25\.0 started the server$/);
+    assert.doesNotThrow(() => logLine({ ...p, logFile: path.join(tmp.dir, "missing", "kb25.log") }, "info", "launcher", "lost"));
   } finally {
     await tmp.cleanup();
   }
