@@ -1,7 +1,7 @@
 import type { PageNode, SpaceInfo } from "../content.js";
-import { IMAGE_ACCEPT, type GalleryImage } from "../gallery.js";
+import { IMAGE_ACCEPT, type GalleryImage, type ImageLink } from "../gallery.js";
 import type { LabelDef } from "../labels.js";
-import { escapeHtml, galleryHref } from "./html.js";
+import { escapeHtml, galleryHref, slugPath } from "./html.js";
 import { layout, type ViewNotice } from "./page.js";
 
 /**
@@ -20,6 +20,12 @@ export interface GalleryView {
   images: GalleryImage[];
   /** Paths (inside `_assets`) of the images just uploaded, marked in the grid. */
   added?: string[];
+  /**
+   * The pages that link to each image, by its path inside `_assets`, as
+   * `pagesLinkingToEach` finds them. Left out, the gallery says nothing about
+   * where an image is used.
+   */
+  pages?: Map<string, ImageLink[]>;
   notice?: ViewNotice;
   username?: string | null;
 }
@@ -36,16 +42,37 @@ function assetHref(spaceKey: string, rel: string): string {
   return `/${encodeURIComponent(spaceKey)}/_assets/${rel.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+/** Where an image is used, said the way its tile and the dialog say it. */
+function usedOn(pages: number): string {
+  if (!pages) return "Not on any page";
+  return `On ${pages} ${pages === 1 ? "page" : "pages"}`;
+}
+
+/**
+ * What a tile says about the pages an image is on: a line under it, and the
+ * links to those pages in a template the dialog shows when the image opens.
+ */
+function tilePages(links: readonly ImageLink[] | undefined): string {
+  if (!links) return "";
+  const items = links
+    .map((link) => `<li><a href="${escapeHtml(slugPath(link.slug))}">${escapeHtml(link.title)}</a></li>`)
+    .join("");
+  return `<span class="gallery-used${links.length ? "" : " is-unused"}">${usedOn(links.length)}</span>
+      <template data-gallery-pages>${items}</template>`;
+}
+
 /**
  * The gallery: every image in one space's `_assets`, used on a page or not,
  * and the form that uploads more. The caption under each is the reference a
- * page's Markdown uses, which for now is the only way onto a page.
+ * page's Markdown uses, which for now is the only way onto a page, and under
+ * it how many pages show the image.
  *
  * A thumbnail is a link to the image itself, so it opens with scripts off;
  * GALLERY_SCRIPT shows it in a dialog instead, which keeps a desktop window
  * on the gallery. The upload is a plain multipart form for the same reason.
- * The dialog is also where an image is deleted, after a second click that
- * confirms it; the server refuses while a page still links to the image.
+ * The dialog lists the pages the image is on, each a link to it, and is also
+ * where an image is deleted, after a second click that confirms it; the server
+ * refuses while a page still links to the image.
  */
 export function galleryLayout(v: GalleryView): string {
   const added = new Set(v.added ?? []);
@@ -63,6 +90,7 @@ export function galleryLayout(v: GalleryView): string {
       </a>
       <code class="gallery-ref" title="${ref}">${ref}</code>
       <span class="gallery-size">${size}</span>
+      ${tilePages(v.pages?.get(image.path))}
     </li>`;
     })
     .join("\n    ");
@@ -103,6 +131,10 @@ export function galleryLayout(v: GalleryView): string {
     <button class="help-close" aria-label="Close" value="close">&times;</button>
   </form>
   <div class="gallery-viewer-frame"><img data-gallery-viewer-img alt="" /></div>
+  <div class="gallery-viewer-pages" data-gallery-viewer-pages hidden>
+    <p data-gallery-viewer-used></p>
+    <ul data-gallery-viewer-links></ul>
+  </div>
   <div class="gallery-viewer-foot">
     <p class="gallery-viewer-meta"><code data-gallery-viewer-ref></code> · <span data-gallery-viewer-size></span></p>
     <form class="gallery-delete" method="post" action="/_gallery/delete" data-gallery-delete>
@@ -126,8 +158,9 @@ export function galleryLayout(v: GalleryView): string {
 
 /**
  * Choosing files sends them at once, with no second Upload click; and a
- * thumbnail opens in the dialog rather than leaving the page. A click with a
- * modifier key still opens the image the browser's way.
+ * thumbnail opens in the dialog rather than leaving the page, with the pages
+ * it is on listed under it. A click with a modifier key still opens the image
+ * the browser's way.
  */
 const GALLERY_SCRIPT = `
 (() => {
@@ -149,7 +182,20 @@ const GALLERY_SCRIPT = `
   const name = viewer.querySelector("[data-gallery-viewer-name]");
   const ref = viewer.querySelector("[data-gallery-viewer-ref]");
   const size = viewer.querySelector("[data-gallery-viewer-size]");
-  const remove = viewer.querySelector("[data-gallery-delete]");
+  const pages = viewer.querySelector("[data-gallery-viewer-pages]");
+  const used = pages.querySelector("[data-gallery-viewer-used]");
+  const links = pages.querySelector("[data-gallery-viewer-links]");
+  // The pages an image is on come from its tile: the line under it, and the links in its template.
+  const showPages = (tile) => {
+    const line = tile && tile.querySelector(".gallery-used");
+    const list = tile && tile.querySelector("[data-gallery-pages]");
+    pages.hidden = !line || !list;
+    if (pages.hidden) return links.replaceChildren();
+    used.textContent = list.content.childElementCount ? line.textContent + ":" : line.textContent + " yet.";
+    links.replaceChildren(list.content.cloneNode(true));
+    links.hidden = !list.content.childElementCount;
+  };
+  const remove =viewer.querySelector("[data-gallery-delete]");
   const removeImage = remove.querySelector("[data-gallery-delete-image]");
   const ask = remove.querySelector("[data-gallery-delete-ask]");
   const confirm = remove.querySelector("[data-gallery-delete-confirm]");
@@ -176,6 +222,7 @@ const GALLERY_SCRIPT = `
     ref.textContent = link.dataset.ref || "";
     size.textContent = link.dataset.size || "";
     removeImage.value = link.dataset.path || "";
+    showPages(link.closest(".gallery-item"));
     ask.hidden = false;
     confirm.hidden = true;
     viewer.showModal();

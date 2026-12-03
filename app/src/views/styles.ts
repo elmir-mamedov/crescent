@@ -1340,7 +1340,8 @@ html.has-find.has-tabs .toc{padding-top:58px}
   display:block; max-height:1.5em; overflow:hidden; overflow-wrap:anywhere;
   padding:0; background:none; color:var(--fg-secondary); font-size:12px; user-select:all;
 }
-.gallery-size{color:var(--muted); font-size:12px}
+.gallery-size,.gallery-used{color:var(--muted); font-size:12px}
+.gallery-used:not(.is-unused){color:var(--fg-secondary)}
 .gallery-viewer{
   width:min(1100px,94vw); max-height:94vh; border:1px solid var(--line); border-radius:10px;
   padding:0; color:var(--fg); background:var(--surface); box-shadow:var(--shadow-lg);
@@ -1350,6 +1351,11 @@ html.has-find.has-tabs .toc{padding-top:58px}
 .gallery-viewer .help-head h2{font-size:15px; margin:0; padding:0; border:0; overflow-wrap:anywhere}
 .gallery-viewer-frame{display:flex; justify-content:center; padding:16px 20px 0}
 .prose .gallery-viewer-frame img{max-width:100%; max-height:72vh; object-fit:contain}
+.gallery-viewer-pages{padding:12px 20px 0; font-size:13px}
+.gallery-viewer-pages[hidden],.gallery-viewer-pages [hidden]{display:none}
+.prose .gallery-viewer-pages p{margin:0; color:var(--muted)}
+.prose .gallery-viewer-pages ul{margin:4px 0 0; padding-left:20px}
+.prose .gallery-viewer-pages li{margin:2px 0}
 .gallery-viewer-foot{display:flex; align-items:center; justify-content:space-between; gap:8px 16px; flex-wrap:wrap; padding:12px 20px 16px}
 .gallery-viewer-meta{margin:0; flex:1 1 200px; min-width:0; color:var(--muted); font-size:13px; overflow-wrap:anywhere}
 .gallery-delete{flex:0 0 auto; margin:0}

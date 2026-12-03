@@ -1,7 +1,7 @@
 /** A space's image gallery: uploading images to it, and deleting them. */
 import type { FastifyInstance } from "fastify";
 import type { SpaceInfo } from "../content.js";
-import { GALLERY_BODY_LIMIT, listImages, makeRecentDeletions, uploadRefusal } from "../gallery.js";
+import { GALLERY_BODY_LIMIT, listImages, makeRecentDeletions, pagesLinkingToEach, uploadRefusal } from "../gallery.js";
 import { galleryLayout, notFound, type ViewNotice } from "../views.js";
 import type { ServerContext } from "./context.js";
 import { errorMessage, formString, queryString, queryStrings } from "./http.js";
@@ -28,6 +28,7 @@ export async function registerGalleryRoutes(app: FastifyInstance, ctx: ServerCon
       content.titleIndex(),
       listImages(content, space.key),
     ]);
+    const pages = await pagesLinkingToEach(content, space.key, images.map((image) => image.path));
     const added = (options.added ?? []).filter((p) => images.some((image) => image.path === p));
     const deleted = options.deleted && !images.some((image) => image.path === options.deleted) ? options.deleted : "";
     const done = added.length === 1
@@ -49,6 +50,7 @@ export async function registerGalleryRoutes(app: FastifyInstance, ctx: ServerCon
       spaceTitle: space.title,
       images,
       added,
+      pages,
       notice,
       username: username,
     });
