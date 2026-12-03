@@ -11,6 +11,7 @@ import {
   listImages,
   makeRecentDeletions,
   pagesLinkingTo,
+  pagesLinkingToEach,
   readImageFile,
   saveImage,
   uploadRefusal,
@@ -305,6 +306,24 @@ test("pagesLinkingTo: a name with spaces counts written plain or URL-encoded", a
     await content.createPage("docs", "Plain", "![](<_assets/my plot.png>)");
     await content.createPage("docs", "Encoded", "![](_assets/my%20plot.png)");
     assert.deepEqual(await linking(content, "my plot.png"), ["docs/encoded", "docs/plain"]);
+  });
+});
+
+test("pagesLinkingToEach: the pages each image is on, and none for an image no page shows", async () => {
+  await withSpace(async ({ content }) => {
+    await content.createSpace("Other");
+    await content.createPage("docs", "Results", "![Plot](_assets/plot.png) ![](_assets/diagrams/flow.png)");
+    await content.createPage("docs", "Method", "![](_assets/diagrams/flow.png)");
+    await content.createPage("other", "Elsewhere", "![Plot](/docs/_assets/plot.png) ![](_assets/unused.png)");
+    const pages = await pagesLinkingToEach(content, "docs", ["plot.png", "diagrams/flow.png", "unused.png"]);
+    const slugs = (rel: string) => (pages.get(rel) ?? []).map((page) => page.slug).sort();
+    assert.deepEqual(slugs("plot.png"), ["docs/results", "other/elsewhere"]);
+    assert.deepEqual(slugs("diagrams/flow.png"), ["docs/method", "docs/results"]);
+    assert.deepEqual(pages.get("unused.png"), []);
+    assert.deepEqual(pages.get("diagrams/flow.png")?.find((page) => page.slug === "docs/method"), {
+      slug: "docs/method",
+      title: "Method",
+    });
   });
 });
 

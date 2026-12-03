@@ -221,23 +221,51 @@ export async function readImageFile(filePath: string): Promise<File> {
  * systems of macOS and Windows ignore it when the image is served.
  */
 export async function pagesLinkingTo(content: Content, spaceKey: string, rel: string): Promise<ImageLink[]> {
-  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const plain = rel.normalize("NFC");
-  const names = [...new Set([plain, encodeURI(plain)])].map(escape).join("|");
-  // Not inside a longer name on either side: `my_assets/…` and `plot.png.bak` are other files.
-  const end = String.raw`(?![\w-]|\.\w)`;
-  const ownSpace = new RegExp(String.raw`(?<![\w-])_assets/(?:${names})${end}`, "iu");
-  const anySpace = new RegExp(String.raw`/${escape(spaceKey)}/_assets/(?:${names})${end}`, "iu");
+  return (await pagesLinkingToEach(content, spaceKey, [rel])).get(rel) ?? [];
+}
+
+/**
+ * The pages linking to each of a space's images, found the way
+ * `pagesLinkingTo` finds them and keyed by the `rel` asked for: what the
+ * gallery shows for every image. Each page is read once, however many images
+ * are asked about.
+ */
+export async function pagesLinkingToEach(
+  content: Content,
+  spaceKey: string,
+  rels: readonly string[]
+): Promise<Map<string, ImageLink[]>> {
+  const found = new Map<string, ImageLink[]>(rels.map((rel) => [rel, []]));
+  if (!rels.length) return found;
+  const patterns = rels.map((rel) => ({ rel, ...imageLinkPatterns(spaceKey, rel) }));
 
   // The KB's home page, when it has one, sits above every space and is not in the tree.
   const pages = [{ slug: "", title: "Home" }, ...flatten(await content.tree("all"))];
   const linking = await mapWithConcurrency(pages, 32, async ({ slug, title }) => {
     const page = await content.loadRaw(slug);
-    if (!page) return null;
-    const pattern = slug && content.spaceKeyOf(slug) === spaceKey ? ownSpace : anySpace;
-    return pattern.test(page.raw.normalize("NFC")) ? { slug, title } : null;
+    // Every way of linking to an image names `_assets/`, so a page without it links to none.
+    if (!page || !/_assets\//i.test(page.raw)) return [];
+    const raw = page.raw.normalize("NFC");
+    const own = Boolean(slug) && content.spaceKeyOf(slug) === spaceKey;
+    return patterns
+      .filter((pattern) => (own ? pattern.ownSpace : pattern.anySpace).test(raw))
+      .map((pattern) => ({ rel: pattern.rel, link: { slug, title } }));
   });
-  return linking.filter((link): link is ImageLink => link !== null);
+  for (const { rel, link } of linking.flat()) found.get(rel)?.push(link);
+  return found;
+}
+
+/** How a page of the image's own space, and a page of any space, link to `<space>/_assets/<rel>`. */
+function imageLinkPatterns(spaceKey: string, rel: string): { ownSpace: RegExp; anySpace: RegExp } {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const plain = rel.normalize("NFC");
+  const names = [...new Set([plain, encodeURI(plain)])].map(escape).join("|");
+  // Not inside a longer name on either side: `my_assets/…` and `plot.png.bak` are other files.
+  const end = String.raw`(?![\w-]|\.\w)`;
+  return {
+    ownSpace: new RegExp(String.raw`(?<![\w-])_assets/(?:${names})${end}`, "iu"),
+    anySpace: new RegExp(String.raw`/${escape(spaceKey)}/_assets/(?:${names})${end}`, "iu"),
+  };
 }
 
 /**
