@@ -1485,6 +1485,31 @@ test("gallery: each image links to its asset URL, captioned with the reference a
   assert.match(html, /<span class="gallery-size">900 B<\/span>/);
 });
 
+test("gallery: each image says how many pages it is on, and links to them for the viewer", () => {
+  const html = galleryLayout(
+    galleryView({
+      images: [
+        { path: "plot.png", size: 1, modified: 0 },
+        { path: "spare.png", size: 1, modified: 0 },
+      ],
+      pages: new Map([
+        ["plot.png", [{ slug: "kb25/results", title: "Results & <Notes>" }, { slug: "", title: "Home" }]],
+        ["spare.png", []],
+      ]),
+    })
+  );
+  assert.match(
+    html,
+    /<span class="gallery-used">On 2 pages<\/span>\s*<template data-gallery-pages><li><a href="\/kb25\/results">Results &amp; &lt;Notes&gt;<\/a><\/li><li><a href="\/">Home<\/a><\/li><\/template>/
+  );
+  assert.match(html, /<span class="gallery-used is-unused">Not on any page<\/span>\s*<template data-gallery-pages><\/template>/);
+  assert.match(html, /<div class="gallery-viewer-pages" data-gallery-viewer-pages hidden>/);
+  assert.match(html, /showPages\(link\.closest\("\.gallery-item"\)\);/);
+
+  // Without the pages, the gallery says nothing about where an image is used.
+  assert.doesNotMatch(galleryLayout(galleryView()), /class="gallery-used/);
+});
+
 test("gallery: an image's name is escaped wherever it appears", () => {
   const html = galleryLayout(galleryView({ images: [{ path: `<b>"x".png`, size: 1, modified: 0 }] }));
   assert.doesNotMatch(html, /<b>"x"/);
