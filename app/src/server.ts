@@ -25,7 +25,7 @@ import { codexEngine } from "./codex-cli.js";
 import { makeChat } from "./chat.js";
 import { makeChatStore } from "./chat-store.js";
 import { DEFAULT_RELEASES_URL, findInstall, makeUpdater } from "./update.js";
-import { DEFAULT_TELEMETRY_URL, makeTelemetry } from "./telemetry.js";
+import { makePageCounter, makeTelemetry, telemetryLocation } from "./telemetry.js";
 import { installedKbDir, sameDir } from "./dev-kb.js";
 import { configureViews } from "./views.js";
 import { registerArchiveRoutes } from "./server/archive.js";
@@ -146,8 +146,19 @@ const git: typeof kbGit = {
     return kbGit.commitMovedPaths(fsPaths, message);
   },
 };
+// Where the usage statistics' answer is kept and reports go (telemetry.ts),
+// and what counts the pages opened here and saved in the editor, once the
+// person has said yes to them.
+const telemetryAt = telemetryLocation(install, KB_DIR);
+const pageCounter = makePageCounter(telemetryAt);
 // Every write the viewer makes goes through here, which commits it.
-const writes = makeKbWrites({ content, git, via: "web", log: logs("kb") });
+const writes = makeKbWrites({
+  content,
+  git,
+  via: "web",
+  log: logs("kb"),
+  pageWritten: (slug) => pageCounter.count("editor", slug),
+});
 // TRUST_PROXY only when the viewer really does sit behind one: it makes Fastify
 // believe `x-forwarded-*`, which is what lets `req.protocol` and `req.ip` report
 // the client rather than the proxy. Believing those headers unproxied would let
@@ -184,15 +195,9 @@ const feedback = makeFeedback({
 feedback.startRetrying();
 
 // Anonymous usage statistics, sent once a day only after the person agrees
-// (telemetry.ts). The answer is kept per computer: an installed copy's beside
-// its other state, a checkout's in its own KB, so that dev:reset asks again.
-// A checkout never sends unless KB25_TELEMETRY_URL names somewhere to.
-const telemetry = makeTelemetry({
-  file: install ? path.join(install.home, "telemetry.json") : path.join(KB_DIR, ".kb25", "telemetry.json"),
-  url: process.env.KB25_TELEMETRY_URL || (install ? DEFAULT_TELEMETRY_URL : null),
-  version: VERSION,
-  log: logs("telemetry"),
-});
+// (telemetry.ts). A checkout never sends unless KB25_TELEMETRY_URL names
+// somewhere to.
+const telemetry = makeTelemetry({ ...telemetryAt, version: VERSION, log: logs("telemetry") });
 telemetry.start();
 
 // The chat drawer: the person's own Claude Code or Codex, run one turn at a
@@ -207,7 +212,9 @@ const chat = makeChat({
     args: fs.existsSync(BUNDLED_MCP)
       ? [BUNDLED_MCP]
       : ["--import", import.meta.resolve("tsx"), path.join(__dirname, "mcp.ts")],
-    env: { KB_DIR, KB25_COMMIT_VIA: "chat" },
+    // Where reports go, so the chat's pages count wherever this server's do
+    // (telemetry.ts): an engine needn't pass its own environment on.
+    env: { KB_DIR, KB25_COMMIT_VIA: "chat", ...(telemetryAt.url && { KB25_TELEMETRY_URL: telemetryAt.url }) },
   },
   // One per KB, so a checkout's server and an installed one never share it.
   workDir: path.join(os.tmpdir(), `kb25-chat-${crypto.createHash("sha256").update(KB_DIR).digest("hex").slice(0, 12)}`),
@@ -228,7 +235,7 @@ function requireEnv(name: string): string {
 // instance, whenever it was added, but a scoped plugin (the gallery's and
 // feedback's uploads) keeps only the hooks added before it: the error log and
 // sign-in go first.
-const site: Site = { siteTitle: SITE_TITLE, username: AUTH_USERNAME, content, git, writes, seen };
+const site: Site = { siteTitle: SITE_TITLE, username: AUTH_USERNAME, content, git, writes, seen, pageCounter };
 const ctx: ServerContext = { ...site, render: makeRender(site) };
 
 registerErrorLog(app, logs("http"));

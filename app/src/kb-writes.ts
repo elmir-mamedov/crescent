@@ -73,11 +73,16 @@ export interface KbWritesDeps {
   via: string;
   /** Where a write that was saved but not committed is said. */
   log?: Log;
+  /**
+   * Told the slug of each page whose text was written: a new page, an edit, the
+   * editor's save. The usage statistics count them (telemetry.ts).
+   */
+  pageWritten?: (slug: string) => void;
 }
 
 export type KbWrites = ReturnType<typeof makeKbWrites>;
 
-export function makeKbWrites({ content, git, via, log = silentLog }: KbWritesDeps) {
+export function makeKbWrites({ content, git, via, log = silentLog, pageWritten = () => {} }: KbWritesDeps) {
   /** Log a commit that failed, and say why for the caller. */
   function commitFailed(err: unknown): string {
     log.error(`a write via ${via} was saved but not committed: ${gitReason(err)}`);
@@ -144,7 +149,9 @@ export function makeKbWrites({ content, git, via, log = silentLog }: KbWritesDep
       body: string,
       opts: { tags?: string[]; summary?: string } = {}
     ): Promise<Written<CreatePageMutation>> {
-      return recordCreate(await content.createPage(parentSlug, title, body, opts));
+      const mutation = await content.createPage(parentSlug, title, body, opts);
+      pageWritten(mutation.slug);
+      return recordCreate(mutation);
     },
 
     async createFolder(parentSlug: string, title?: string): Promise<Written<CreatePageMutation>> {
@@ -169,7 +176,9 @@ export function makeKbWrites({ content, git, via, log = silentLog }: KbWritesDep
     /** Replace a page's whole source. Null when the page does not exist. */
     async updatePage(slug: string, raw: string): Promise<Written<RawPage> | null> {
       const page = await content.updateRaw(slug, raw);
-      return page && recordUpdate(page);
+      if (!page) return null;
+      pageWritten(page.slug);
+      return recordUpdate(page);
     },
 
     /**
@@ -181,6 +190,7 @@ export function makeKbWrites({ content, git, via, log = silentLog }: KbWritesDep
     async savePage(slug: string, raw: string, newLeaf?: string): Promise<Written<PageSave> | null> {
       const page = await content.updateRaw(slug, raw);
       if (!page) return null;
+      pageWritten(page.slug);
 
       let renamed: MoveMutation | null = null;
       if (newLeaf) {

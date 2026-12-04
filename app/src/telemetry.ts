@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { silentLog, type Log } from "./log.js";
@@ -14,6 +15,12 @@ import { silentLog, type Log } from "./log.js";
  * instead: each computer marks its first report of a week and of a month, and
  * the collector counts those marks. It keeps daily totals only, with no
  * address and no time of day, so no report can be told apart from another.
+ *
+ * A report also says how crescent was used on each day of the week before it:
+ * how many pages were opened, and how many written by each writer, in ranges.
+ * Those days are kept on this computer until a report carries them, by the
+ * server and by every MCP server alike (makePageCounter), since an AI app can
+ * write pages while the window is closed.
  *
  * What a report may carry is limited by what the card and the dialog promise:
  * versions, the system, and counts of how crescent is used. Never what a page
@@ -35,6 +42,31 @@ const SEND_TIMEOUT_MS = 5000;
 /** The person's answer to the card; null until they give one. */
 export type TelemetryChoice = "yes" | "no";
 
+/**
+ * Who saved a page's text: the person in the editor, the chat drawer, or
+ * another AI app through the MCP server (Claude Code, the Claude app, Codex).
+ */
+export type PageWriter = "editor" | "chat" | "mcp";
+
+/** What a day counts: the pages opened, and the pages each writer wrote. */
+export type PageEvent = "opened" | PageWriter;
+const PAGE_EVENTS: readonly PageEvent[] = ["opened", "editor", "chat", "mcp"];
+
+/** The ranges a day's counts are sent in, never the counts themselves. The collector refuses any other value. */
+export const PAGE_RANGES = ["0", "1", "2-4", "5-9", "10-29", "30+"] as const;
+export type PageRange = (typeof PAGE_RANGES)[number];
+
+/**
+ * One UTC day crescent was used on: its date, and the distinct pages opened and
+ * written by each writer, in ranges. A page opened ten times that day counts
+ * once, and so does a page the chat saved three times.
+ */
+export type PageDay = { date: string } & Record<PageEvent, PageRange>;
+
+/** How many days before a report it carries: the collector refuses an older date. */
+const DAYS_REPORTED = 7;
+const DAY_MS = 86_400_000;
+
 /** One day's report, exactly as sent. */
 export interface TelemetryReport {
   app: string;
@@ -44,6 +76,8 @@ export interface TelemetryReport {
   firstThisMonth: boolean;
   /** The month statistics were turned on here, `2026-12`. */
   since: string;
+  /** Each day of the week before this report that crescent was used, oldest first. */
+  days: PageDay[];
 }
 
 /** What each field means, shown beside it in the dialog. A new field needs one here. */
@@ -55,6 +89,8 @@ export const MEANINGS: Readonly<Record<keyof TelemetryReport, string>> = {
     "Whether this is the first report from this computer this week. Counting these gives how many computers use crescent in a week, without telling them apart.",
   firstThisMonth: "The same, for this month.",
   since: "The month you turned statistics on, to see whether people keep using crescent.",
+  days:
+    "Each day in the week before this report that you used crescent, by its date in UTC: how many pages you opened, and how many were written in the editor, by the chat, and by other AI apps such as Claude Code. Each is a range, such as 2-4, never the number itself, and no page is named.",
 };
 
 /** What GET /_telemetry answers: the person's answer and the report as it would go now. */
@@ -75,7 +111,7 @@ interface Stored {
 }
 
 export interface TelemetryOptions {
-  /** telemetry.json: the answer, and when the last report went. */
+  /** telemetry.json: the answer, and when the last report went. The days not yet reported are kept beside it. */
   file: string;
   /** Where reports go, or null to never send (a checkout, unless KB25_TELEMETRY_URL is set). */
   url: string | null;
@@ -105,20 +141,7 @@ export function makeTelemetry(options: TelemetryOptions): Telemetry {
   let sending: Promise<boolean> | null = null;
   let failedOn: string | null = null;
 
-  function read(): Stored {
-    try {
-      const stored: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-      if (stored && typeof stored === "object") {
-        const s = stored as Record<string, unknown>;
-        const text = (key: string) => (typeof s[key] === "string" ? (s[key] as string) : undefined);
-        const choice = s.choice === "yes" || s.choice === "no" ? s.choice : null;
-        return { choice, since: text("since"), lastDay: text("lastDay"), lastWeek: text("lastWeek"), lastMonth: text("lastMonth") };
-      }
-    } catch {
-      // Missing or unreadable: not answered yet.
-    }
-    return { choice: null };
-  }
+  const read = () => readStored(file);
 
   function write(stored: Stored): void {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -135,6 +158,7 @@ export function makeTelemetry(options: TelemetryOptions): Telemetry {
       firstThisWeek: stored.lastWeek !== periods.week,
       firstThisMonth: stored.lastMonth !== periods.month,
       since: stored.since ?? periods.month,
+      days: pageDays(file, at),
     };
   }
 
@@ -152,6 +176,7 @@ export function makeTelemetry(options: TelemetryOptions): Telemetry {
   function choose(choice: TelemetryChoice): TelemetryStatus {
     const stored = read();
     write(choice === "yes" ? { ...stored, choice, since: stored.since ?? utcPeriods(now()).month } : { choice });
+    if (choice === "no") forgetDays(file, null);
     if (choice === "yes") void sendIfDue();
     return status();
   }
@@ -162,6 +187,8 @@ export function makeTelemetry(options: TelemetryOptions): Telemetry {
     const at = now();
     const periods = utcPeriods(at);
     if (stored.lastDay === periods.day) return false;
+    // A day too old for any report to carry goes, sent or not.
+    forgetDays(file, weekBefore(at)[0]);
     const body = report(stored, at);
     try {
       const response = await fetchImpl(url, {
@@ -181,6 +208,8 @@ export function makeTelemetry(options: TelemetryOptions): Telemetry {
     const latest = read();
     if (latest.choice !== "yes") return true;
     write({ ...latest, lastDay: periods.day, lastWeek: periods.week, lastMonth: periods.month });
+    // Every finished day has now been reported, or was too old to be.
+    forgetDays(file, periods.day);
     return true;
   }
 
@@ -197,6 +226,131 @@ export function makeTelemetry(options: TelemetryOptions): Telemetry {
   }
 
   return { status, choose, sendIfDue, start };
+}
+
+/**
+ * Where this copy keeps its answer, and where it sends reports. The server and
+ * the MCP server both ask, so that both count into the same days. An installed
+ * copy keeps the answer beside its other state; a checkout keeps it in its own
+ * KB, so that dev:reset asks again, and never sends unless KB25_TELEMETRY_URL
+ * names somewhere to.
+ */
+export function telemetryLocation(
+  install: { home: string } | null,
+  kbDir: string,
+  env: NodeJS.ProcessEnv = process.env
+): { file: string; url: string | null } {
+  return {
+    file: install ? path.join(install.home, "telemetry.json") : path.join(kbDir, ".kb25", "telemetry.json"),
+    url: env.KB25_TELEMETRY_URL || (install ? DEFAULT_TELEMETRY_URL : null),
+  };
+}
+
+export interface PageCounter {
+  /** Count a page opened or written today; nothing unless the person said yes and there is somewhere to send. */
+  count(event: PageEvent, slug: string): void;
+}
+
+/**
+ * Counts pages into today's file, one line per page opened or written: the
+ * event and a hash of the page's slug, so the file names no page and a page
+ * counts once a day however often it comes back. Many processes append at once
+ * (the server, every Claude Code session's MCP server, each chat turn's); a
+ * line is one small append, and nobody rewrites a file, so none is lost.
+ */
+export function makePageCounter(options: { file: string; url: string | null; now?: () => Date }): PageCounter {
+  const { file, url } = options;
+  const now = options.now ?? (() => new Date());
+  return {
+    count(event, slug) {
+      if (!url || readStored(file).choice !== "yes") return;
+      try {
+        const dir = daysDir(file);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.appendFileSync(path.join(dir, `${utcPeriods(now()).day}.log`), `${event} ${pageHash(slug)}\n`);
+      } catch {
+        // Statistics never get in crescent's way: a page that can't be counted isn't.
+      }
+    },
+  };
+}
+
+function readStored(file: string): Stored {
+  try {
+    const stored: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (stored && typeof stored === "object") {
+      const s = stored as Record<string, unknown>;
+      const text = (key: string) => (typeof s[key] === "string" ? (s[key] as string) : undefined);
+      const choice = s.choice === "yes" || s.choice === "no" ? s.choice : null;
+      return { choice, since: text("since"), lastDay: text("lastDay"), lastWeek: text("lastWeek"), lastMonth: text("lastMonth") };
+    }
+  } catch {
+    // Missing or unreadable: not answered yet.
+  }
+  return { choice: null };
+}
+
+/** The days not yet reported, one `<UTC day>.log` each. */
+function daysDir(file: string): string {
+  return path.join(path.dirname(file), "telemetry-days");
+}
+
+function pageHash(slug: string): string {
+  return createHash("sha256").update(slug).digest("hex").slice(0, 16);
+}
+
+/** The UTC days of the week before `at`, oldest first. */
+function weekBefore(at: Date): string[] {
+  return Array.from({ length: DAYS_REPORTED }, (_, i) => utcPeriods(new Date(at.getTime() - (DAYS_REPORTED - i) * DAY_MS)).day);
+}
+
+/** The days of the week before `at` that pages were opened or written on, each counted into ranges. */
+function pageDays(file: string, at: Date): PageDay[] {
+  const days: PageDay[] = [];
+  for (const date of weekBefore(at)) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(daysDir(file), `${date}.log`), "utf8");
+    } catch {
+      continue;
+    }
+    const pages = new Map(PAGE_EVENTS.map((event) => [event, new Set<string>()]));
+    for (const line of text.split("\n")) {
+      const [event, hash] = line.split(" ");
+      if (hash) pages.get(event as PageEvent)?.add(hash);
+    }
+    const range = (event: PageEvent) => pageRange(pages.get(event)!.size);
+    const day: PageDay = { date, opened: range("opened"), editor: range("editor"), chat: range("chat"), mcp: range("mcp") };
+    if (PAGE_EVENTS.some((event) => day[event] !== "0")) days.push(day);
+  }
+  return days;
+}
+
+/**
+ * Forget every day before `before`, or every day there is when it's null.
+ * Today's and any later one stay, for a report to come. A file another process
+ * holds open at that moment, which Windows won't delete, goes next time.
+ */
+function forgetDays(file: string, before: string | null): void {
+  const dir = daysDir(file);
+  try {
+    if (before === null) return fs.rmSync(dir, { recursive: true, force: true });
+    for (const name of fs.readdirSync(dir)) {
+      const date = /^(\d{4}-\d{2}-\d{2})\.log$/.exec(name)?.[1];
+      if (date && date < before) fs.rmSync(path.join(dir, name), { force: true });
+    }
+  } catch {
+    // No days kept yet, or one held open: nothing to do until next time.
+  }
+}
+
+export function pageRange(count: number): PageRange {
+  if (count <= 0) return "0";
+  if (count === 1) return "1";
+  if (count < 5) return "2-4";
+  if (count < 10) return "5-9";
+  if (count < 30) return "10-29";
+  return "30+";
 }
 
 function osName(platform: NodeJS.Platform): TelemetryReport["os"] {

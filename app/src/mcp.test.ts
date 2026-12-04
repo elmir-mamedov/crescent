@@ -316,6 +316,61 @@ test("feedback #76: a page write puts its math into $…$ and refuses math that 
   }
 });
 
+test("the pages an MCP server writes count toward the usage statistics, as the chat's when the chat started it", async () => {
+  const kb = await makeTempKb();
+  // A person who said yes to statistics, in a checkout that has somewhere to send them.
+  await fs.mkdir(path.join(kb.dir, ".kb25"), { recursive: true });
+  await fs.writeFile(path.join(kb.dir, ".kb25", "telemetry.json"), JSON.stringify({ choice: "yes" }));
+  const README = "usage-read-me";
+  const write = async (via: string | null, title: string) => {
+    const client = new Client({ name: "mcp.test", version: "0" });
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", "tsx", path.join(import.meta.dirname, "mcp.ts")],
+        cwd: path.join(import.meta.dirname, ".."),
+        env: {
+          KB_DIR: kb.dir,
+          XDG_CONFIG_HOME: kb.dir,
+          HOME: kb.dir,
+          PATH: process.env.PATH ?? "",
+          GIT_AUTHOR_NAME: "KB25 Test",
+          GIT_AUTHOR_EMAIL: "test@kb25.local",
+          GIT_COMMITTER_NAME: "KB25 Test",
+          GIT_COMMITTER_EMAIL: "test@kb25.local",
+          KB25_READ_ME_TOKEN: README,
+          KB25_TELEMETRY_URL: "https://collector.test/ping",
+          ...(via && { KB25_COMMIT_VIA: via }),
+          ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }),
+        },
+        stderr: "ignore",
+      })
+    );
+    try {
+      const call = (name: string, args: Record<string, unknown>) =>
+        client.callTool({ name, arguments: { ...args, i_have_seen_read_me: README } }) as Promise<{ isError?: boolean }>;
+      if (!via) assert.ok(!(await call("kb_create_space", { title: "Notes" })).isError);
+      assert.ok(!(await call("kb_create_page", { parent: "notes", title, body: "Text.\n" })).isError);
+    } finally {
+      await client.close();
+    }
+  };
+  try {
+    await write(null, "From Claude Code");
+    await write("chat", "From the chat");
+    // One file a UTC day: two, should the test run across midnight.
+    const days = path.join(kb.dir, ".kb25", "telemetry-days");
+    const files = (await fs.readdir(days)).sort();
+    const text = (await Promise.all(files.map((file) => fs.readFile(path.join(days, file), "utf8")))).join("");
+    assert.deepEqual(
+      text.trim().split("\n").map((line) => line.split(" ")[0]),
+      ["mcp", "chat"]
+    );
+  } finally {
+    await kb.cleanup();
+  }
+});
+
 test("feedback #43: write-up and write-up-off are prompts the person runs, not tools", async () => {
   const kb = await makeTempKb();
   const client = new Client({ name: "mcp.test", version: "0" });

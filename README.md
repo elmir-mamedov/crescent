@@ -140,10 +140,12 @@ Reports written while offline are sent once a connection is available.
 crescent asks once whether it may send anonymous usage statistics. Until you
 answer, and if you say no, it sends nothing, and it works the same either way.
 With them on, it sends one small report a day while it's open: its version
-and your system, and in later versions counts of how crescent is used, such
-as how many pages and spaces you have. A report carries no ID and
-nothing from your pages, their names, your files or your searches, and the
-server keeps only daily totals, not the reports or where they came from.
+and your system, and for each day of the week before that you used crescent,
+how many pages you opened and how many were written in the editor, by the chat
+and by other AI apps, each as a range such as 2-4 rather than the number. A
+report carries no ID and nothing from your pages, their names, your files or
+your searches, and the server keeps only daily totals, not the reports or
+where they came from.
 **See exactly what's sent**, in the card that asks and in **Help**, shows the
 report as it would go. You can turn statistics on or off in **Help** at any
 time. The code that builds the report is
