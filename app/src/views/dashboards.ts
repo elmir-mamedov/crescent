@@ -2,12 +2,14 @@ import type { PageNode, SpaceInfo } from "../content.js";
 import { labelKey } from "../frontmatter.js";
 import type { KnownLabel, LabelDef } from "../labels.js";
 import { relativeAge, type NotePageGroup, type NoteSummary } from "../note-index.js";
-import { dashboardsHref, escapeHtml, labelsHref, slugPath } from "./html.js";
+import type { SpaceStats } from "../space-overview.js";
+import { dashboardsHref, escapeHtml, labelsHref, slugPath, type DashboardScope } from "./html.js";
 import { labelChip, labelChips, labelColorPicker, labelSwatches } from "./labels.js";
 import { layout, type ViewNotice } from "./page.js";
 
 /**
- * The Dashboards hub, the open-tasks dashboard, and the Labels view.
+ * The Dashboards hub, for one space or for every space, the open-tasks
+ * dashboard, and the Labels view.
  */
 
 export interface DashboardView {
@@ -52,6 +54,32 @@ export interface DashboardsView {
    */
   overview: { pages: number; diagrams: number; images: number; widgets: number };
   cards: DashboardCard[];
+  username?: string | null;
+}
+
+/** One space's row on the Dashboards hub for every space. */
+export interface SpaceStatsRow {
+  key: string;
+  title: string;
+  icon?: string;
+  stats: SpaceStats;
+}
+
+/**
+ * The Dashboards hub for every space at once, opened from one of them: that
+ * space's sidebar stays, and its name leads back to its own hub.
+ */
+export interface AllSpacesDashboardsView {
+  siteTitle: string;
+  spaces: SpaceInfo[];
+  spaceKey: string;
+  tree: PageNode[];
+  labelSet?: LabelDef[];
+  titles: Map<string, string>;
+  /** The space the hub was opened from. */
+  spaceTitle: string;
+  /** Every space but the archived ones, in the order the home page lists them. */
+  rows: SpaceStatsRow[];
   username?: string | null;
 }
 
@@ -241,6 +269,19 @@ function dashboardsBackLink(spaceKey: string): string {
 }
 
 /**
+ * The switch at the top of the Dashboards hub between the space it was opened
+ * in and every space. Two links, so each is a URL of its own.
+ */
+function dashboardScopes(spaceKey: string, spaceTitle: string, scope: DashboardScope): string {
+  const link = (to: DashboardScope, label: string) =>
+    `<a href="${escapeHtml(dashboardsHref(spaceKey, to))}"${to === scope ? ' aria-current="page"' : ""}>${escapeHtml(label)}</a>`;
+  return `<nav class="dash-scope" aria-label="Report on">
+    ${link("space", spaceTitle)}
+    ${link("all", "All spaces")}
+  </nav>`;
+}
+
+/**
  * The Dashboards hub for one space: how big the space is, then every report on
  * it, each a card with the number that sums it up, so the hub answers "is
  * anything waiting?" before a report is even opened.
@@ -276,6 +317,7 @@ export function dashboardsLayout(v: DashboardsView): string {
     title: `${v.spaceTitle} · Dashboards`,
     corner: { page: "dashboards" },
     contentHtml: `<div class="dash">
+  ${dashboardScopes(v.spaceKey, v.spaceTitle, "space")}
   <div class="stat-row">
     ${overview}
   </div>
@@ -283,6 +325,77 @@ export function dashboardsLayout(v: DashboardsView): string {
   <ul class="hub-grid">
     ${cards}
   </ul>
+</div>`,
+    canEdit: false,
+    username: v.username,
+  });
+}
+
+/** The columns of the hub for every space, after the space's name, in order. */
+const SPACE_COLUMNS: { key: keyof SpaceStats; one: string; many: string; head: string }[] = [
+  { key: "pages", one: "page", many: "pages", head: "Pages" },
+  { key: "diagrams", one: "diagram", many: "diagrams", head: "Diagrams" },
+  { key: "images", one: "image", many: "images", head: "Images" },
+  { key: "widgets", one: "widget", many: "widgets", head: "Widgets" },
+  { key: "tasks", one: "open task", many: "open tasks", head: "Open tasks" },
+  { key: "labelledPages", one: "labelled page", many: "labelled pages", head: "Labelled pages" },
+];
+
+/**
+ * The Dashboards hub for every space: the same numbers as a space's hub, added
+ * up across the spaces, then a row per space, whose name opens that space's
+ * own hub and its reports. An archived space is left out, as the home page
+ * sets it apart from the rest.
+ */
+export function allSpacesDashboardsLayout(v: AllSpacesDashboardsView): string {
+  const count = v.rows.length;
+  const total = (key: keyof SpaceStats) => v.rows.reduce((sum, row) => sum + row.stats[key], 0);
+  const overview = [
+    statCard(String(count), count === 1 ? "space" : "spaces"),
+    ...SPACE_COLUMNS.map((column) => {
+      const value = total(column.key);
+      return statCard(String(value), value === 1 ? column.one : column.many);
+    }),
+  ].join("\n    ");
+
+  const rows = v.rows
+    .map((row) => {
+      const icon = row.icon ? `<span class="space-stats-icon" aria-hidden="true">${escapeHtml(row.icon)}</span>` : "";
+      const cells = SPACE_COLUMNS.map((column) => `<td>${row.stats[column.key]}</td>`).join("");
+      return `<tr${row.key === v.spaceKey ? ' class="is-current"' : ""}>
+        <th scope="row"><a href="${escapeHtml(dashboardsHref(row.key))}">${icon}${escapeHtml(row.title)}</a></th>${cells}
+      </tr>`;
+    })
+    .join("\n      ");
+  const heads = SPACE_COLUMNS.map((column) => `<th scope="col">${column.head}</th>`).join("");
+  const table = count
+    ? `<div class="space-stats-wrap">
+    <table class="space-stats">
+      <thead><tr><th scope="col">Space</th>${heads}</tr></thead>
+      <tbody>
+      ${rows}
+      </tbody>
+    </table>
+  </div>`
+    : `<p class="dash-empty">Every space is archived.</p>`;
+
+  return layout({
+    siteTitle: v.siteTitle,
+    spaces: v.spaces,
+    spaceKey: v.spaceKey,
+    tree: v.tree,
+    labelSet: v.labelSet,
+    activeSlug: "",
+    titles: v.titles,
+    title: "All spaces · Dashboards",
+    corner: { page: "dashboards" },
+    contentHtml: `<div class="dash">
+  ${dashboardScopes(v.spaceKey, v.spaceTitle, "all")}
+  <div class="stat-row">
+    ${overview}
+  </div>
+  <p class="dash-lede">Every space at once, archived spaces left out. Open a space for its reports.</p>
+  ${table}
 </div>`,
     canEdit: false,
     username: v.username,

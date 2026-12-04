@@ -20,10 +20,17 @@ export function archiveHref(spaceKey: string): string {
   return `/_archive?space=${encodeURIComponent(spaceKey)}`;
 }
 
-/** Where the current space's Dashboards hub lives. */
-export function dashboardsHref(spaceKey: string): string {
-  return `/_dashboard?space=${encodeURIComponent(spaceKey)}`;
+/**
+ * Where the current space's Dashboards hub lives, or, with `scope` "all", the
+ * hub for every space at once, opened from that space.
+ */
+export function dashboardsHref(spaceKey: string, scope: DashboardScope = "space"): string {
+  const href = `/_dashboard?space=${encodeURIComponent(spaceKey)}`;
+  return scope === "all" ? `${href}&scope=all` : href;
 }
+
+/** What the Dashboards hub reports on: the space it was opened in, or every space. */
+export type DashboardScope = "space" | "all";
 
 /** Where the current space's image gallery lives. */
 export function galleryHref(spaceKey: string): string {

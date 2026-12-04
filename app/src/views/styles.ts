@@ -1310,6 +1310,36 @@ html.has-find.has-tabs .toc{padding-top:58px}
 .hub-title{font-size:16px; font-weight:600; color:var(--accent)}
 .hub-stat{display:flex; align-items:baseline; gap:6px}
 .hub-desc{font-size:13px; color:var(--fg-secondary); line-height:1.45}
+/* The hub's switch between the space it was opened in and every space: two
+   links in one pill. A long space name is cut short rather than widening the
+   page. */
+.dash-scope{
+  display:inline-flex; max-width:100%; gap:2px; margin:0 0 20px; padding:3px;
+  border:1px solid var(--line); border-radius:8px; background:var(--surface);
+}
+.dash-scope a{
+  min-width:0; max-width:16em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  padding:5px 12px; border-radius:6px; color:var(--fg-secondary); font-size:14px;
+}
+.dash-scope a:hover{background:var(--surface-hover-2); color:var(--fg); text-decoration:none}
+.dash-scope a[aria-current]{background:var(--surface-hover); color:var(--fg); font-weight:600}
+.dash-scope a:focus-visible{outline:2px solid var(--focus-ring-soft); outline-offset:1px}
+/* The hub for every space: a row per space, its numbers lined up in columns.
+   A window too narrow for them scrolls the table, not the page. The hub is
+   drawn in .prose, whose tables box every cell; this one rules its rows. */
+.space-stats-wrap{overflow-x:auto; border:1px solid var(--line); border-radius:8px; background:var(--surface)}
+.space-stats{width:100%; border-collapse:collapse; font-size:14px}
+.space-stats th,.space-stats td{
+  padding:9px 14px; border:0; border-bottom:1px solid var(--line);
+  text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+.space-stats tbody tr:last-child > *{border-bottom:none}
+.space-stats thead th{font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em}
+.space-stats th:first-child{text-align:left; width:100%}
+.space-stats tbody th{font-weight:600}
+.space-stats tbody th a{color:var(--fg)}
+.space-stats tr.is-current th a{color:var(--accent)}
+.space-stats-icon{margin-right:6px}
 /* Gallery. Each thumbnail box is square before its image loads, so a grid of
    lazy images never shifts the page as they arrive. */
 .gallery-bar{display:flex; align-items:flex-start; justify-content:space-between; gap:20px; flex-wrap:wrap}
