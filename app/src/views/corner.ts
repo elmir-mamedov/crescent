@@ -1,3 +1,4 @@
+import { isInstructionsSlug } from "../space-instructions.js";
 import { CHAT_BUTTON, CHAT_SCRIPT, chatDrawer } from "./chat.js";
 import { changeCursor, desktop } from "./config.js";
 import { dashboardsHref, escapeHtml, galleryHref } from "./html.js";
@@ -32,14 +33,36 @@ export function themeToggle(): string {
 }
 
 /**
+ * The corner's links to pages: Gallery, Space instructions and Dashboards. The
+ * one whose page is open wears the open chat button's blue, so the corner shows
+ * where the reader is (feedback #95); theme and feedback are actions, not
+ * pages, and never do.
+ */
+export type CornerPage = "gallery" | "instructions" | "dashboards";
+
+/**
+ * Which corner page the view is, if any. `within` is a page under it rather
+ * than the page itself, as a dashboard report is under the Dashboards hub.
+ */
+export interface CornerHere {
+  page: CornerPage;
+  within?: boolean;
+}
+
+function current(here: CornerHere | undefined, page: CornerPage): string {
+  if (here?.page !== page) return "";
+  return here.within ? ' aria-current="true"' : ' aria-current="page"';
+}
+
+/**
  * Link to the current space's Dashboards hub. A plain anchor, so it needs no
  * handler of its own — and it only appears when a space is active, the same
  * rule the sidebar search follows: every dashboard reports on one space, and
  * the home page is not in one.
  */
-function dashboardLink(spaceKey: string): string {
+function dashboardLink(spaceKey: string, here?: CornerHere): string {
   if (!spaceKey) return "";
-  return `<a class="dash-button" href="${dashboardsHref(spaceKey)}" aria-label="Dashboards" title="Dashboards">
+  return `<a class="dash-button" href="${dashboardsHref(spaceKey)}"${current(here, "dashboards")} aria-label="Dashboards" title="Dashboards">
     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
   </a>`;
 }
@@ -48,9 +71,9 @@ function dashboardLink(spaceKey: string): string {
  * Link to the current space's standing instructions for the LLM. Same gate as
  * the dashboard: only meaningful inside a space.
  */
-function instructionsLink(spaceKey: string): string {
+function instructionsLink(spaceKey: string, here?: CornerHere): string {
   if (!spaceKey) return "";
-  return `<a class="instructions-button" href="/_instructions?space=${encodeURIComponent(spaceKey)}" aria-label="Space instructions" title="Space instructions — standing orders for the LLM in this space">
+  return `<a class="instructions-button" href="/_instructions?space=${encodeURIComponent(spaceKey)}"${current(here, "instructions")} aria-label="Space instructions" title="Space instructions — standing orders for the LLM in this space">
     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 10h16M4 15h10M4 20h7" /></svg>
   </a>`;
 }
@@ -59,9 +82,9 @@ function instructionsLink(spaceKey: string): string {
  * Link to the current space's image gallery. Same gate as the dashboard: the
  * images live in one space's `_assets`, and the home page is not in one.
  */
-function galleryLink(spaceKey: string): string {
+function galleryLink(spaceKey: string, here?: CornerHere): string {
   if (!spaceKey) return "";
-  return `<a class="gallery-button" href="${galleryHref(spaceKey)}" aria-label="Gallery" title="Gallery — every image in this space">
+  return `<a class="gallery-button" href="${galleryHref(spaceKey)}"${current(here, "gallery")} aria-label="Gallery" title="Gallery — every image in this space">
     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="M21 15l-3.1-3.1a2 2 0 0 0-2.8 0L6 21" /></svg>
   </a>`;
 }
@@ -75,8 +98,17 @@ function galleryLink(spaceKey: string): string {
 /**
  * `follow`: the page reloads when the KB changes under it (CHANGES_SCRIPT). The
  * editor doesn't, since a reload would take the reader's unsaved edits with it.
+ * `here`: the corner page the view is. A space's instructions file is that page
+ * wherever it opens (read, edited, diffed), so its slug says so on its own.
  */
-export function sessionCorner(username?: string | null, spaceKey = "", chatSlug = "", follow = true): string {
+export function sessionCorner(
+  username?: string | null,
+  spaceKey = "",
+  chatSlug = "",
+  follow = true,
+  here?: CornerHere
+): string {
+  here ??= isInstructionsSlug(chatSlug) ? { page: "instructions" } : undefined;
   const cursor = follow ? changeCursor?.() : undefined;
   const changesCard =
     cursor === undefined
@@ -86,9 +118,9 @@ export function sessionCorner(username?: string | null, spaceKey = "", chatSlug 
   return `<div class="session-corner">
     ${SIDEBAR_SHOW_BUTTON}
     ${CHAT_BUTTON}
-    ${galleryLink(spaceKey)}
-    ${instructionsLink(spaceKey)}
-    ${dashboardLink(spaceKey)}
+    ${galleryLink(spaceKey, here)}
+    ${instructionsLink(spaceKey, here)}
+    ${dashboardLink(spaceKey, here)}
     ${themeToggle()}
     ${FEEDBACK_BUTTON}
     <button type="button" class="button secondary" data-help-open>Help</button>
