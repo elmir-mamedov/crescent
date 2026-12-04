@@ -16,6 +16,7 @@
 //                  as their ../../.env
 //   kb25.log       the log: the server's output, and the lines of the launcher
 //                  and the installer (logLine) and of KB25.exe (Program.Log)
+//   kb25.old.log   what kb25.log held before it was last rotated (rotateLog)
 //   server.pid     the running server, so updates and removal can stop it
 //   updated.json   the last update, {"from","to"}, which the new version's pages
 //                  announce until the person closes that card (src/update.ts)
@@ -50,6 +51,7 @@ export function paths(home = kb25Home()) {
     shells: path.join(home, "shell"),
     envFile: path.join(home, ".env"),
     logFile: path.join(home, "kb25.log"),
+    oldLogFile: path.join(home, "kb25.old.log"),
     pidFile: path.join(home, "server.pid"),
     updatedFile: path.join(home, "updated.json"),
   };
@@ -162,6 +164,28 @@ export function logLine(p, level, part, message) {
   } catch {}
 }
 
+/** kb25.log is started afresh once it is past this (rotateLog). */
+export const LOG_ROTATE_BYTES = 1024 * 1024;
+
+/**
+ * Move kb25.log to kb25.old.log, replacing it, once it is past `maxBytes`, so
+ * that the two hold the latest stretch of crescent's history without either
+ * growing for good; a feedback report reads both (src/log-digest.ts). Done as
+ * a server starts, when none runs: a running server writes to the file it was
+ * started with, which stays open, while everything else appends by name, line
+ * by line. Returns whether it moved; one that fails leaves the log as it
+ * was, to try again at the next start.
+ */
+export function rotateLog(p, maxBytes = LOG_ROTATE_BYTES) {
+  try {
+    if (fs.statSync(p.logFile).size < maxBytes) return false;
+    fs.renameSync(p.logFile, p.oldLogFile);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Start the server and wait for it to answer at `url`. Resolves with how long
  * that took, or with why it didn't happen: the server couldn't be started, it
@@ -175,6 +199,7 @@ export async function startServer(p, url, { timeoutMs = 20_000, up = isUp } = {}
   if (isMac) env.PATH = `/opt/homebrew/bin:/usr/local/bin:${env.PATH ?? "/usr/bin:/bin"}`;
 
   const started = Date.now();
+  rotateLog(p);
   const log = fs.openSync(p.logFile, "a");
   let server;
   try {
