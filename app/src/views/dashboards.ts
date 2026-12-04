@@ -224,6 +224,7 @@ export function dashboardLayout(v: DashboardView): string {
     activeSlug: "",
     titles: v.titles,
     title: `${v.spaceTitle} · Tasks`,
+    corner: { page: "dashboards", within: true },
     contentHtml: `<div class="dash">
   ${dashboardsBackLink(v.spaceKey)}
   <p class="dash-lede">Task notes waiting in this space. Remarks and highlights are not counted.</p>
@@ -273,6 +274,7 @@ export function dashboardsLayout(v: DashboardsView): string {
     activeSlug: "",
     titles: v.titles,
     title: `${v.spaceTitle} · Dashboards`,
+    corner: { page: "dashboards" },
     contentHtml: `<div class="dash">
   <div class="stat-row">
     ${overview}
@@ -416,6 +418,7 @@ export function labelsDashboardLayout(v: LabelsDashboardView): string {
     activeSlug: "",
     titles: v.titles,
     title: `${v.spaceTitle} · Labels`,
+    corner: { page: "dashboards", within: true },
     contentHtml: `<div class="dash labels-dash">
   ${dashboardsBackLink(v.spaceKey)}
   ${notice}
