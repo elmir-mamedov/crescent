@@ -9,6 +9,7 @@ import {
   locateQuote,
   noteSegments,
   plainText,
+  plainTextBlocks,
   sourceBlocks,
 } from "./markdown.js";
 
@@ -1230,6 +1231,35 @@ test("plainText leaves out diagrams and display math, and keeps code and inline 
 test("plainText keeps the quotes and dashes the source has", () => {
   // A query typed with a straight apostrophe has to find its place in it.
   assert.equal(plainText(`can't -- "so" (c)...`), `can't -- "so" (c)...`);
+});
+
+test("plainTextBlocks gives each run of text the body line it starts on", () => {
+  const body = [
+    "# Setup", //                 0
+    "",
+    ":::details Show the *rig*", // 2
+    "Two polarisers.", //         3
+    ":::",
+    "",
+    "| Angle | Result |", //      6
+    "|---|---|",
+    "| 22.5 | 0.85 |", //          8
+    "",
+    "```sh", //                  10
+    "run --fast",
+    "```",
+  ].join("\n");
+  assert.deepEqual(plainTextBlocks(body), [
+    { line: 0, text: "Setup" },
+    { line: 2, text: "Show the rig" },
+    { line: 3, text: "Two polarisers." },
+    { line: 6, text: "Angle" },
+    { line: 6, text: "Result" },
+    { line: 8, text: "22.5" },
+    { line: 8, text: "0.85" },
+    { line: 10, text: "run --fast" },
+  ]);
+  assert.equal(plainText(body), plainTextBlocks(body).map((block) => block.text).join(" "));
 });
 
 test(":::details renders a collapsible section with its title and Markdown body", () => {
