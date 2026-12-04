@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  allSpacesDashboardsLayout,
   archiveLayout,
   configureViews,
   dashboardLayout,
@@ -17,6 +18,7 @@ import {
   DIAGRAM_MODEL,
   FIND_MODEL,
   TAB_MODEL,
+  type AllSpacesDashboardsView,
   type ArchiveView,
   type DashboardView,
   type DashboardsView,
@@ -144,6 +146,35 @@ function dashboardsView(overrides: Partial<DashboardsView> = {}): DashboardsView
         value: "3",
         valueLabel: "open tasks",
       },
+    ],
+    username: "alice",
+    ...overrides,
+  };
+}
+
+function allSpacesView(overrides: Partial<AllSpacesDashboardsView> = {}): AllSpacesDashboardsView {
+  const stats = (n: number) => ({
+    pages: 10 * n,
+    diagrams: n,
+    images: 2 * n,
+    widgets: n - 1,
+    tasks: 3 * n,
+    labelledPages: 4 * n,
+    labels: n,
+  });
+  return {
+    siteTitle: "KB",
+    spaces: [
+      { key: "kb25", title: "KB25", archived: false },
+      { key: "physics", title: "Physics", icon: "⚛️", archived: false },
+    ],
+    spaceKey: "kb25",
+    tree: [],
+    titles: new Map([["kb25", "KB25"]]),
+    spaceTitle: "KB25",
+    rows: [
+      { key: "kb25", title: "KB25", stats: stats(1) },
+      { key: "physics", title: "Physics", icon: "⚛️", stats: stats(2) },
     ],
     username: "alice",
     ...overrides,
@@ -1402,6 +1433,73 @@ test("dashboards: a card's link and words are escaped", () => {
   assert.match(html, /href="\/_dashboard\/labels\?space=kb25&amp;label=a"/);
   assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
   assert.match(html, /a &amp; b/);
+});
+
+test("dashboards: the hub switches between its space and every space", () => {
+  const scopes = (html: string) => html.match(/<nav class="dash-scope"[\s\S]*?<\/nav>/)?.[0] ?? "";
+  const space = scopes(dashboardsLayout(dashboardsView()));
+  assert.match(space, /aria-label="Report on"/);
+  assert.match(space, /<a href="\/_dashboard\?space=kb25" aria-current="page">KB25<\/a>/);
+  assert.match(space, /<a href="\/_dashboard\?space=kb25&amp;scope=all">All spaces<\/a>/);
+
+  const all = scopes(allSpacesDashboardsLayout(allSpacesView()));
+  assert.match(all, /<a href="\/_dashboard\?space=kb25">KB25<\/a>/);
+  assert.match(all, /<a href="\/_dashboard\?space=kb25&amp;scope=all" aria-current="page">All spaces<\/a>/);
+});
+
+test("dashboards: the space in the switch is named, escaped, and its key encoded", () => {
+  const html = dashboardsLayout(dashboardsView({ spaceKey: "a b&c", spaceTitle: "<i>R&D</i>" }));
+  assert.match(html, /<a href="\/_dashboard\?space=a%20b%26c" aria-current="page">&lt;i&gt;R&amp;D&lt;\/i&gt;<\/a>/);
+  assert.match(html, /href="\/_dashboard\?space=a%20b%26c&amp;scope=all"/);
+});
+
+test("dashboards: every space's hub adds up the spaces' numbers", () => {
+  const html = allSpacesDashboardsLayout(allSpacesView());
+  assert.match(html, /<title>All spaces · Dashboards · KB<\/title>/);
+  const stat = (value: string, label: string) =>
+    new RegExp(`<div class="stat-card">\\s*<span class="stat-value">${value}</span>\\s*<span class="stat-label">${label}</span>`);
+  assert.match(html, stat("2", "spaces"));
+  assert.match(html, stat("30", "pages"));
+  assert.match(html, stat("3", "diagrams"));
+  assert.match(html, stat("6", "images"));
+  assert.match(html, stat("1", "widget"));
+  assert.match(html, stat("9", "open tasks"));
+  assert.match(html, stat("12", "labelled pages"));
+  assert.ok(html.indexOf('class="stat-row"') < html.indexOf('class="space-stats"'));
+  // Still the hub, which the corner marks as the page open.
+  assert.match(html, /class="dash-button"[^>]*aria-current="page"/);
+});
+
+test("dashboards: every space's hub has a row per space, whose name opens its own hub", () => {
+  const html = allSpacesDashboardsLayout(allSpacesView());
+  assert.match(
+    html,
+    /<thead><tr><th scope="col">Space<\/th><th scope="col">Pages<\/th><th scope="col">Diagrams<\/th><th scope="col">Images<\/th><th scope="col">Widgets<\/th><th scope="col">Open tasks<\/th><th scope="col">Labelled pages<\/th><\/tr><\/thead>/
+  );
+  assert.match(
+    html,
+    /<tr class="is-current">\s*<th scope="row"><a href="\/_dashboard\?space=kb25">KB25<\/a><\/th><td>10<\/td><td>1<\/td><td>2<\/td><td>0<\/td><td>3<\/td><td>4<\/td>\s*<\/tr>/
+  );
+  assert.match(
+    html,
+    /<tr>\s*<th scope="row"><a href="\/_dashboard\?space=physics"><span class="space-stats-icon" aria-hidden="true">⚛️<\/span>Physics<\/a><\/th><td>20<\/td><td>2<\/td><td>4<\/td><td>1<\/td><td>6<\/td><td>8<\/td>\s*<\/tr>/
+  );
+});
+
+test("dashboards: a space's name and key are escaped in every space's hub", () => {
+  const html = allSpacesDashboardsLayout(
+    allSpacesView({
+      rows: [{ key: "a b&c", title: "<b>x</b>", icon: "<i>", stats: allSpacesView().rows[0]!.stats }],
+    })
+  );
+  assert.match(html, /<a href="\/_dashboard\?space=a%20b%26c"><span class="space-stats-icon" aria-hidden="true">&lt;i&gt;<\/span>&lt;b&gt;x&lt;\/b&gt;<\/a>/);
+});
+
+test("dashboards: every space's hub with no live space says so", () => {
+  const html = allSpacesDashboardsLayout(allSpacesView({ rows: [] }));
+  assert.match(html, /<p class="dash-empty">Every space is archived\.<\/p>/);
+  assert.doesNotMatch(html, /class="space-stats"/);
+  assert.match(html, /<span class="stat-value">0<\/span>\s*<span class="stat-label">spaces<\/span>/);
 });
 
 test("dashboards: the tasks report links back to the hub", () => {

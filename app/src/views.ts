@@ -20,9 +20,11 @@ export {
 export { deleteLayout, editLayout, type DeleteView, type EditView } from "./views/edit.js";
 export { diffLayout, type DiffView } from "./views/history.js";
 export {
+  allSpacesDashboardsLayout,
   dashboardLayout,
   dashboardsLayout,
   labelsDashboardLayout,
+  type AllSpacesDashboardsView,
   type DashboardCard,
   type DashboardView,
   type DashboardsView,
