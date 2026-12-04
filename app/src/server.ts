@@ -177,7 +177,9 @@ const feedback = makeFeedback({
     : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "kb25", "feedback-outbox"),
   version: VERSION,
   install: install ? "installed" : "checkout",
-  logFiles: install ? [path.join(install.home, "kb25.log"), install.logFile] : [],
+  logs: install
+    ? { log: path.join(install.home, "kb25.log"), oldLog: path.join(install.home, "kb25.old.log"), updateLog: install.logFile }
+    : null,
 });
 feedback.startRetrying();
 

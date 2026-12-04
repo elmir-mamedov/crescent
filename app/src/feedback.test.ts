@@ -39,7 +39,11 @@ async function setup(fetchImpl: typeof fetch, overrides: Partial<FeedbackOptions
     outboxDir,
     version: "0.4.0",
     install: "installed",
-    logFiles: [path.join(tmp.dir, "kb25.log")],
+    logs: {
+      log: path.join(tmp.dir, "kb25.log"),
+      oldLog: path.join(tmp.dir, "kb25.old.log"),
+      updateLog: path.join(tmp.dir, "update.log"),
+    },
     fetch: fetchImpl,
     home: "/Users/someone",
     ...overrides,
@@ -63,7 +67,7 @@ async function dialogBody(overrides: Partial<Report> = {}): Promise<[Uint8Array,
   return [new Uint8Array(await encoded.arrayBuffer()), encoded.headers.get("content-type")!];
 }
 
-test("the dialog is told what the server adds, the log tail with the home folder hidden", async () => {
+test("the dialog is told what the server adds, the logs with the home folder hidden", async () => {
   const s = await setup(fakeRelay(created()).impl);
   try {
     let info = s.feedback.info();
@@ -73,9 +77,12 @@ test("the dialog is told what the server adds, the log tail with the home folder
     assert.equal(info.facts.Node, process.version);
     assert.equal(info.logs, null, "no log yet");
     assert.equal(info.queued, 0);
-    await fs.writeFile(path.join(s.dir, "kb25.log"), "started from /Users/someone/KB25\n");
+    const started = "2026-12-04T10:00:00.000Z INFO server 0.25.0 running at http://localhost:25250 (content: /Users/someone/Crescent)";
+    await fs.writeFile(path.join(s.dir, "kb25.log"), `${started}\n`);
     info = s.feedback.info();
-    assert.equal(info.logs, "== kb25.log ==\nstarted from ~/KB25");
+    assert.match(info.logs ?? "", /^== kb25\.log: summary ==\n/);
+    assert.ok(info.logs?.endsWith(`== kb25.log: last lines ==\n${started.replace("/Users/someone", "~")}`));
+    assert.doesNotMatch(info.logs ?? "", /\/Users\/someone/);
   } finally {
     await s.cleanup();
   }
@@ -166,7 +173,7 @@ test("reports KB25 0.3.0 queued in the old format are converted, keeping their o
       outboxDir: dir,
       version: "0.4.0",
       install: "installed",
-      logFiles: [],
+      logs: null,
       fetch: relay.impl,
     });
     const warn = console.warn;
