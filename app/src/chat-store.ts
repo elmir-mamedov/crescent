@@ -36,10 +36,30 @@ export interface PageChange {
   title: string;
 }
 
+/**
+ * A passage the person selected on a page and added to a message ("Add to
+ * chat"): the words as the page showed them, the page and the heading they
+ * fall under, and the text just before and after them in their block, which
+ * tells one "the pump" on a page from another.
+ */
+export interface ChatQuote {
+  slug: string;
+  text: string;
+  section?: string;
+  before?: string;
+  after?: string;
+}
+
+/** A piece of a message, as the person wrote it: their own words, or a passage from a page. */
+export type MessagePart = { text: string } | { quote: ChatQuote };
+
 export type ChatMessage =
   /**
    * `images` names the images attached to it, as {@link ChatStore.saveImages}
-   * saved them, and `documents` the PDFs, as {@link ChatStore.saveDocuments} did.
+   * saved them, and `documents` the PDFs, as {@link ChatStore.saveDocuments}
+   * did. A message that quotes passages from pages has `parts`: its words and
+   * the passages in the order the person wrote them, since the words after a
+   * passage are about it; its `text` is then all of its words, for its title.
    */
   | {
       role: "user";
@@ -49,6 +69,7 @@ export type ChatMessage =
       slug?: string;
       images?: string[];
       documents?: string[];
+      parts?: MessagePart[];
     }
   | { role: "assistant"; text: string; at: string }
   | { role: "report"; changes: PageChange[]; at: string }
