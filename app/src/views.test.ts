@@ -798,8 +798,9 @@ test("the open page's row is marked as the current page", () => {
 });
 
 test("a view with no open page marks no row as current", () => {
-  // The dashboard passes activeSlug: "", which must not match a real slug.
-  assert.doesNotMatch(dashboardLayout(dashboardView()), /aria-current/);
+  // The dashboard passes activeSlug: "", which must not match a real slug. (Its
+  // corner button is marked, feedback #95, so look at the sidebar's rows alone.)
+  assert.doesNotMatch(dashboardLayout(dashboardView()), /class="active" aria-current/);
 });
 
 /** A tree three groups deep on one side, so every rule below has a row to land on. */
@@ -1437,6 +1438,33 @@ test("gallery: no button outside a space, and the key is URL-encoded inside one"
   } satisfies SpacesView);
   assert.doesNotMatch(home, /class="gallery-button"/);
   assert.match(layout(pageView({ spaceKey: "a b&c" })), /href="\/_gallery\?space=a%20b%26c"/);
+});
+
+test("feedback #95: the corner marks the button of the page you are on, and only it", () => {
+  const marked = (html: string) =>
+    [...html.matchAll(/<a class="([\w-]+-button)"[^>]*aria-current="(\w+)"/g)].map((m) => `${m[1]}=${m[2]}`);
+  assert.deepEqual(marked(galleryLayout(galleryView())), ["gallery-button=page"]);
+  assert.deepEqual(marked(dashboardsLayout(dashboardsView())), ["dash-button=page"]);
+  // A report is under the hub rather than the hub itself.
+  assert.deepEqual(marked(dashboardLayout(dashboardView())), ["dash-button=true"]);
+  assert.deepEqual(marked(labelsDashboardLayout(labelsView())), ["dash-button=true"]);
+  // A space's instructions, read or edited, are the instructions button's page.
+  const instructions = { activeSlug: "kb25/_instructions", title: "KB25 instructions" };
+  assert.deepEqual(marked(editLayout(editView(instructions))), ["instructions-button=page"]);
+  assert.deepEqual(marked(layout(pageView(instructions))), ["instructions-button=page"]);
+  // An ordinary page is none of theirs, and the actions are never marked.
+  assert.deepEqual(marked(layout(pageView())), []);
+  assert.deepEqual(marked(editLayout(editView())), []);
+  assert.doesNotMatch(galleryLayout(galleryView()), /<button[^>]*aria-current/);
+});
+
+test("feedback #95: a marked corner button wears the open chat button's look", () => {
+  const html = galleryLayout(galleryView());
+  const rule = html.match(/([^}]*\.chat-button\[aria-expanded="true"\][^{]*)\{([^}]*)\}/);
+  assert.ok(rule, "the open chat button's rule");
+  for (const button of ["gallery-button", "instructions-button", "dash-button"]) {
+    assert.ok(rule[1].includes(`.${button}[aria-current]`), button);
+  }
 });
 
 test("gallery: each image links to its asset URL, captioned with the reference a page uses", () => {

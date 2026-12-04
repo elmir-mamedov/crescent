@@ -1,7 +1,7 @@
 import type { PageNode, SpaceInfo } from "../content.js";
 import type { LabelDef } from "../labels.js";
 import type { RenderedNote, Section } from "../markdown.js";
-import { sessionCorner } from "./corner.js";
+import { sessionCorner, type CornerHere } from "./corner.js";
 import { BLOCKS_SCRIPT } from "./blocks.js";
 import { DIAGRAM_VIEWER, MERMAID_SCRIPT } from "./diagrams.js";
 import { FIND_BAR, FIND_SCRIPT } from "./find.js";
@@ -75,6 +75,8 @@ export interface PageView {
   isArchiveView?: boolean;
   notice?: ViewNotice;
   username?: string | null;
+  /** The corner page this view is (the gallery, a dashboard), marked in the corner. */
+  corner?: CornerHere;
 }
 
 export interface ArchiveView {
@@ -205,7 +207,7 @@ export function layout(v: PageView): string {
 <html lang="en">
 ${renderHead(`${escapeHtml(v.title)} · ${escapeHtml(v.siteTitle)}`, `${SIDEBAR_RENDER_HOLD}${mathCss}`)}
 <body>
-${sessionCorner(v.username, v.spaceKey, v.activeSlug)}
+${sessionCorner(v.username, v.spaceKey, v.activeSlug, true, v.corner)}
 ${tabStrip(v.title)}
 ${sidebarHtml(v.siteTitle, v.spaces, v.spaceKey, v.tree, v.activeSlug, v.isArchiveView, v.labelSet)}
 <main class="content">

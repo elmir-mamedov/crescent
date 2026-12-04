@@ -479,7 +479,7 @@ body.dragging-page .space-current{
 }
 .theme-toggle:hover,.sidebar-show:hover,.chat-button:hover,.gallery-button:hover,.dash-button:hover,.instructions-button:hover,.feedback-button:hover,.quit-button:hover{background:var(--surface-hover-2); color:var(--fg)}
 .sidebar-show svg,.chat-button svg,.gallery-button svg,.dash-button svg,.instructions-button svg,.feedback-button svg,.quit-button svg{display:block}
-.chat-button[aria-expanded="true"]{background:var(--active-bg); border-color:var(--accent); color:var(--accent)}
+.chat-button[aria-expanded="true"],.gallery-button[aria-current],.instructions-button[aria-current],.dash-button[aria-current]{background:var(--active-bg); border-color:var(--accent); color:var(--accent)}
 .theme-toggle .theme-icon{display:block}
 .theme-toggle .icon-moon{display:none}
 :root[data-theme="dark"] .theme-toggle .icon-sun{display:none}

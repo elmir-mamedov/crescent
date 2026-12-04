@@ -83,6 +83,7 @@ export function galleryLayout(v: GalleryView): string {
     activeSlug: "",
     titles: v.titles,
     title: `${v.spaceTitle} · Gallery`,
+    corner: { page: "gallery" },
     contentHtml: `<div class="gallery">
   <div class="gallery-bar">
     <p class="dash-lede">Every image in this space's <code>_assets</code> folder, whether a page shows it or not. To show one on a page, edit the page and add <code>![](_assets/name.png)</code> to its Markdown.</p>
