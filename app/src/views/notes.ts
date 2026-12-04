@@ -903,6 +903,8 @@ export const NOTES_SCRIPT = `
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    // An Esc that closes a note is not also the find bar's (FIND_SCRIPT).
+    if (popover || composer) event.preventDefault();
     closePopover();
     closeComposer();
     hideAddButton();
