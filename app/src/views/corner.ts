@@ -115,7 +115,44 @@ const HELP_DIALOG = `<dialog class="help-dialog" data-help-dialog tabindex="-1">
   </form>
   <section class="help-section">
     <h3>About crescent</h3>
-    <p>crescent is a lean Markdown knowledge base. Content is organized into <strong>spaces</strong> &mdash; the top-level containers shown on the home page &mdash; and each space holds a tree of pages in the sidebar. Open any page and press <strong>Edit</strong> to change its Markdown; every save is committed to Git automatically. Drag pages in the sidebar to re-organize them: drop a page <em>onto</em> another one to nest it inside, or onto the line that appears <em>between</em> two pages to put it there &mdash; including the line at the top level, which lifts a child page back out to the space root. To keep several pages open at once, <kbd>&#8984;</kbd>/<kbd>Ctrl</kbd>-click a page in the sidebar, or any link to one: each opens in a <strong>tab</strong> along the top, and the button at its left end closes all but the one you are on. The arrows at the top left go back and forward between the pages you have opened, as in a browser. The panel button at the top right of the sidebar hides it, to give the page, and the chat beside it, the whole window; the same button in the corner brings it back, and crescent remembers which you chose. A page in a tab, like each of the last few pages you read, opens again where you left it. Use the <strong>&ctdot;</strong> menu next to a page to add a child, edit, download, label, copy its link, mark it unread, or delete it. <strong>Labels</strong> are coloured markers such as &ldquo;Draft&rdquo; or &ldquo;Needs review&rdquo;; they show as chips at the top of a page, and the <strong>Dashboards</strong> button in the corner lists and searches pages by label. The <strong>Gallery</strong> button beside the chat shows every image in the space and uploads new ones; to put one on a page, write <code>![](_assets/name.png)</code> in the page's Markdown. A glowing blue dot beside a page in the sidebar means it is new and has not been opened yet, whether an agent or a person added it; a ring on a closed group means such a page is inside. Opening the page clears it; to put it back, choose <strong>Mark as unread</strong> in the page's <strong>&ctdot;</strong> menu. <strong>Folders</strong> are pure containers &mdash; they hold pages and other folders but have no content of their own, so you rename them instead of editing them.</p>
+    <p>crescent is a lean Markdown knowledge base. Your pages live in <strong>spaces</strong>, the top-level containers on the home page, and each space holds a tree of pages in the sidebar. Every save is committed to Git automatically.</p>
+  </section>
+  <section class="help-section">
+    <h3>Reading and editing</h3>
+    <ul>
+      <li>Open a page and press <strong>Edit</strong> to change its Markdown.</li>
+      <li>The <strong>&ctdot;</strong> menu next to a page adds a child, edits, downloads, labels, copies its link, marks it unread or deletes it.</li>
+      <li><strong>Folders</strong> only hold pages and other folders. They have no content of their own, so you rename them instead of editing them.</li>
+    </ul>
+  </section>
+  <section class="help-section">
+    <h3>Organizing the sidebar</h3>
+    <ul>
+      <li>Drag a page <em>onto</em> another one to nest it inside.</li>
+      <li>Drop it on the line that appears <em>between</em> two pages to put it there. The line at the top level moves a child page back out to the space root.</li>
+      <li>The panel button at the top right of the sidebar hides it, giving the page and the chat the whole window. The same button in the corner brings it back, and crescent remembers your choice.</li>
+    </ul>
+  </section>
+  <section class="help-section">
+    <h3>Tabs and history</h3>
+    <ul>
+      <li><kbd>&#8984;</kbd>/<kbd>Ctrl</kbd>-click a page in the sidebar, or any link to one, to open it in a <strong>tab</strong> along the top.</li>
+      <li>The button at the left end of the tabs closes all but the one you are on.</li>
+      <li>The arrows at the top left go back and forward between pages, as in a browser.</li>
+      <li>A page in a tab, like each of the last few pages you read, opens again where you left it.</li>
+    </ul>
+  </section>
+  <section class="help-section">
+    <h3>New pages</h3>
+    <p>A glowing blue dot beside a page in the sidebar means it is new and not opened yet, whether an agent or a person added it. A ring on a closed group means such a page is inside. Opening the page clears the dot; to bring it back, choose <strong>Mark as unread</strong> in the page's <strong>&ctdot;</strong> menu.</p>
+  </section>
+  <section class="help-section">
+    <h3>Labels and images</h3>
+    <ul>
+      <li><strong>Labels</strong> are coloured markers such as &ldquo;Draft&rdquo; or &ldquo;Needs review&rdquo;, shown as chips at the top of a page.</li>
+      <li>The <strong>Dashboards</strong> button in the corner lists and searches pages by label.</li>
+      <li>The <strong>Gallery</strong> button beside the chat shows every image in the space and uploads new ones. To put one on a page, write <code>![](_assets/name.png)</code> in its Markdown.</li>
+    </ul>
   </section>
   <section class="help-section">
     <h3>Keyboard shortcuts</h3>
@@ -123,7 +160,9 @@ const HELP_DIALOG = `<dialog class="help-dialog" data-help-dialog tabindex="-1">
       <dt><kbd>&#8984;</kbd> / <kbd>Ctrl</kbd> + <kbd>K</kbd></dt>
       <dd>Search this space from the sidebar</dd>
       <dt><kbd>&#8984;</kbd> / <kbd>Ctrl</kbd> + <kbd>F</kbd></dt>
-      <dd>Find text on the page you are viewing and in its On this page list; <kbd>Enter</kbd> and <kbd>Shift</kbd> + <kbd>Enter</kbd> go to the next and previous match</dd>
+      <dd>Find text on this page and in its On this page list</dd>
+      <dt><kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd></dt>
+      <dd>Go to the next / previous match while finding</dd>
       <dt><kbd>&#8984;</kbd> / <kbd>Ctrl</kbd> + <kbd>E</kbd></dt>
       <dd>Edit the page you are viewing</dd>
       <dt><kbd>&#8984;</kbd> / <kbd>Ctrl</kbd> + <kbd>S</kbd></dt>
@@ -135,14 +174,18 @@ const HELP_DIALOG = `<dialog class="help-dialog" data-help-dialog tabindex="-1">
       <dt><kbd>&#8984;</kbd> / <kbd>Ctrl</kbd> + <kbd>W</kbd></dt>
       <dd>Close the tab you are on, when more than one is open</dd>
       <dt><kbd>Shift</kbd> + click</dt>
-      <dd>Select a page in the sidebar; Shift-click another to select both and every page between them, then drag them together</dd>
+      <dd>Select a page in the sidebar. Shift-click another to select every page from one to the other, then drag them together</dd>
       <dt><kbd>Esc</kbd></dt>
       <dd>Close the search results, the find bar or this dialog</dd>
     </dl>
   </section>
   <section class="help-section">
     <h3>Linking to a section</h3>
-    <p>Every heading on a page is linkable. Hover one and click the <strong>#</strong> that appears after it to copy a reference to that section &mdash; <code>space/page#the-heading</code> &mdash; which you can paste into a page as <code>[[space/page#the-heading]]</code>. Long pages also get an <strong>On this page</strong> list on the right that follows you as you scroll. A heading's anchor comes from its text, so rewording it changes the link; to pin one that others rely on, write the anchor yourself as <code>## Heading {#my-anchor}</code>.</p>
+    <ul>
+      <li>Hover a heading and click the <strong>#</strong> after it to copy a reference to that section, <code>space/page#the-heading</code>. Paste it into a page as <code>[[space/page#the-heading]]</code>.</li>
+      <li>Long pages get an <strong>On this page</strong> list on the right that follows you as you scroll.</li>
+      <li>A heading's anchor comes from its text, so rewording the heading changes the link. To pin one that others rely on, write the anchor yourself: <code>## Heading {#my-anchor}</code>.</li>
+    </ul>
   </section>
   ${TELEMETRY_HELP_SECTION}
 </dialog>`;

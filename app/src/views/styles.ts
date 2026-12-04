@@ -672,11 +672,16 @@ html.kb-arrived main,html.kb-arrived .toc{animation:kb-fade-in .14s ease-out}
 .help-section .quit-error{margin-top:8px; color:var(--error-fg)}
 .quit-actions{display:flex; justify-content:flex-end; gap:8px; margin:0; padding:16px 20px 20px}
 .help-section h3{font-size:14px; margin:0 0 8px}
-.help-section p{margin:0; color:var(--fg-secondary); font-size:14px; line-height:1.6}
-.help-keys{display:grid; grid-template-columns:auto 1fr; gap:8px 16px; margin:0}
-.help-keys dt{display:flex; align-items:center; gap:4px}
-.help-keys dd{margin:0; color:var(--fg-secondary); font-size:14px}
-.help-keys kbd{
+.help-section p,.help-section ul{margin:0; color:var(--fg-secondary); font-size:14px; line-height:1.6}
+.help-section ul{padding-left:20px}
+.help-section li + li{margin-top:4px}
+/* Help scrolls; its title and close button stay in view. */
+.help-dialog > .help-head{position:sticky; top:0; z-index:1; background:var(--surface)}
+/* Keys start on their description's first line, however many lines it wraps to. */
+.help-keys{display:grid; grid-template-columns:auto 1fr; align-items:start; gap:10px 16px; margin:0}
+.help-keys dt{display:flex; flex-wrap:wrap; align-items:center; gap:4px}
+.help-keys dd{margin:0; color:var(--fg-secondary); font-size:14px; line-height:1.5}
+.help-section kbd{
   display:inline-block; border:1px solid var(--line); border-bottom-width:2px;
   border-radius:5px; background:var(--code-bg); padding:1px 6px;
   font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
