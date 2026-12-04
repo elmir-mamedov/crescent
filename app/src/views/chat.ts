@@ -19,7 +19,8 @@ export const CHAT_BUTTON = `<button type="button" class="chat-button" data-chat-
  * was open on the last page, showing what it showed there, so moving between
  * pages neither makes it jump nor blanks it while the server answers.
  * Images and PDFs go with a message from the paperclip under the box, or
- * dropped anywhere on the drawer.
+ * dropped anywhere on the drawer; passages of a page, from "Add to chat" on
+ * a selection of it.
  */
 export function chatDrawer(slug: string): string {
   return `<section class="chat-drawer" data-chat data-chat-slug="${escapeHtml(slug)}" aria-label="Chat" hidden>
@@ -44,6 +45,7 @@ export function chatDrawer(slug: string): string {
   <form class="chat-form" data-chat-form>
     <div class="chat-composer">
       <div class="chat-attachments" data-chat-attachments hidden></div>
+      <div class="chat-quotes" data-chat-quotes hidden></div>
       <textarea class="chat-input" data-chat-input rows="1" aria-label="Message" placeholder="Ask anything, or ask for a page…"></textarea>
       <div class="chat-toolbar">
         <button type="button" class="chat-icon-button" data-chat-attach aria-label="Attach images or PDFs" title="Attach images or PDFs, or drop them onto the chat">
@@ -86,6 +88,14 @@ export function chatDrawer(slug: string): string {
  * with a smaller JPEG drawn from it here, which is what the model is shown:
  * the server has no way to shrink an image, and a screenshot is often more
  * than Claude takes.
+ *
+ * A passage selected on a page goes with the next message too ("Add to
+ * chat", which NOTES_SCRIPT offers on a selection): its words, the page and
+ * heading it is from, and the text either side of it, so that the model knows
+ * which words "this" in the message means (feedback #116). Passages and
+ * words keep the order they were written in, since the words after a passage
+ * are about it: adding one moves what is in the box to before it, and leaves
+ * the box for what is to be said about it.
  */
 export const CHAT_SCRIPT = `
 (() => {
@@ -112,6 +122,7 @@ export const CHAT_SCRIPT = `
   const fileInput = $("[data-chat-file]");
   const strip = $("[data-chat-attachments]");
   const dropZone = $("[data-chat-drop]");
+  const quoteStrip = $("[data-chat-quotes]");
   const slug = drawer.dataset.chatSlug || "";
 
   const saved = {
@@ -196,6 +207,15 @@ export const CHAT_SCRIPT = `
   let attachments = [];
   const MAX_IMAGES = 10;
   const MAX_DOCUMENTS = 5;
+  // The passages going with the next message, in the order they were added,
+  // each with the words written before it (\`lead\`), since the one before or
+  // the start; the box holds the words after the last. Kept with the draft as
+  // it goes from page to page.
+  let quotes = [];
+  const MAX_QUOTES = 5;
+  const MAX_QUOTE_LENGTH = 10000;
+  // How much of the text either side of a passage goes with it.
+  const QUOTE_CONTEXT = 160;
 
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
@@ -231,14 +251,26 @@ export const CHAT_SCRIPT = `
     saved.set("open", open ? "1" : null);
     // A hidden box has no height to measure, so a draft put back while the
     // drawer was closed is sized once it shows.
-    if (open) autosize();
+    if (!open) return;
+    autosize();
+    for (const box of quoteStrip.querySelectorAll("textarea")) autosize(box);
   }
 
   function setPages(on) {
     pages.checked = on;
     drawer.toggleAttribute("data-pages", on);
-    input.placeholder = on ? "What should the pages cover?" : "Ask anything, or ask for a page…";
     saved.set("pages", on ? "1" : null);
+    setPlaceholder();
+  }
+
+  // What the box asks for: pages with Write to KB on, else words about the
+  // last passage when there is one.
+  function setPlaceholder() {
+    input.placeholder = pages.checked
+      ? "What should the pages cover?"
+      : quotes.length
+        ? "Ask about passage " + quotes.length + "…"
+        : "Ask anything, or ask for a page…";
   }
 
   function setBusy(on) {
@@ -464,7 +496,22 @@ export const CHAT_SCRIPT = `
         }
         bubble.append(row);
       }
-      if (message.text) bubble.append(el("div", "chat-user-text", message.text));
+      if (message.parts) {
+        // Words and passages in the order they were written, each passage
+        // numbered as the model was told of it, and linked to its page.
+        let n = 0;
+        for (const part of message.parts) {
+          if (!part.quote) {
+            bubble.append(el("div", "chat-user-text", part.text));
+            continue;
+          }
+          const link = el("a", "chat-quote");
+          link.href = part.quote.href;
+          link.title = part.quote.text;
+          link.append(el("span", "chat-quote-text", part.quote.text), quoteSource(++n, part.quote));
+          bubble.append(link);
+        }
+      } else if (message.text) bubble.append(el("div", "chat-user-text", message.text));
       node.append(bubble);
     } else if (message.role === "assistant") {
       const reply = el("div", "chat-msg chat-assistant prose");
@@ -789,15 +836,195 @@ export const CHAT_SCRIPT = `
     if (problems.length) showError(problems.join(" "));
   }
 
-  function autosize() {
-    input.style.height = "auto";
-    input.style.height = Math.min(input.scrollHeight, 200) + "px";
+  // A passage's number, as the model is told of it, and the page and heading it is from.
+  function quoteSource(n, quote) {
+    const line = el("span", "chat-quote-source");
+    line.append(el("span", "chat-quote-number", String(n)), quote.section ? quote.title + " · " + quote.section : quote.title);
+    return line;
+  }
+
+  // The passages in the box, in order, each after the words written before
+  // it, in a box of their own where they can still be changed: always
+  // between two passages, and before the first only when there are any.
+  function renderQuotes() {
+    const nodes = [];
+    quotes.forEach((quote, at) => {
+      if (at > 0 || quote.lead) {
+        const box = el("textarea", "chat-input chat-lead");
+        box.rows = 1;
+        box.value = quote.lead;
+        box.placeholder = at ? "Ask about passage " + at + "…" : "";
+        box.setAttribute("aria-label", at ? "Message about passage " + at : "Message");
+        box.addEventListener("keydown", sendOnEnter);
+        box.addEventListener("input", () => {
+          quote.lead = box.value;
+          autosize(box);
+          saveQuotes();
+        });
+        nodes.push(box);
+      }
+      const chip = el("div", "chat-quote");
+      chip.title = quote.text;
+      chip.append(el("span", "chat-quote-text", quote.text), quoteSource(at + 1, quote));
+      const remove = el("button", "chat-attachment-remove", "×");
+      remove.type = "button";
+      remove.setAttribute("aria-label", "Remove passage " + (at + 1));
+      remove.addEventListener("click", () => {
+        removeQuote(quote);
+        input.focus();
+      });
+      chip.append(remove);
+      nodes.push(chip);
+    });
+    quoteStrip.replaceChildren(...nodes);
+    quoteStrip.hidden = !quotes.length;
+    for (const box of quoteStrip.querySelectorAll("textarea")) autosize(box);
+    setPlaceholder();
+  }
+
+  function saveQuotes() {
+    saved.set("quotes", quotes.length ? JSON.stringify(quotes) : null);
+  }
+
+  // Take a passage out: the words either side of it run on as one, where
+  // the words after it were.
+  function removeQuote(quote) {
+    const at = quotes.indexOf(quote);
+    if (at < 0) return;
+    const next = quotes[at + 1];
+    const joined = [quote.lead, next ? next.lead : input.value].filter((text) => text.trim()).join("\\n");
+    quotes.splice(at, 1);
+    if (next) next.lead = joined;
+    else {
+      input.value = joined;
+      saved.set("draft", joined || null);
+      autosize();
+    }
+    renderQuotes();
+    saveQuotes();
+  }
+
+  // Those that went with a message the server took.
+  function dropQuotes(items) {
+    quotes = quotes.filter((quote) => !items.includes(quote));
+    renderQuotes();
+    saveQuotes();
+  }
+
+  function restoreQuotes() {
+    let list = [];
+    try { list = JSON.parse(saved.get("quotes") || "[]"); } catch {}
+    quotes = Array.isArray(list)
+      ? list.filter((quote) => quote && typeof quote.slug === "string" && typeof quote.text === "string")
+      : [];
+    for (const quote of quotes) if (typeof quote.lead !== "string") quote.lead = "";
+    renderQuotes();
+  }
+
+  // Text as the reader sees it: runs of spaces as one, a blank line at most
+  // between paragraphs, and none at either end; squashed, on one line. Every
+  // backslash is doubled, as this is a template literal.
+  const tidy = (text) =>
+    text.replace(/\\r/g, "").replace(/[ \\t\\u00a0]+/g, " ").replace(/ ?\\n ?/g, "\\n").replace(/\\n{3,}/g, "\\n\\n").trim();
+  const squash = (text) => text.replace(/\\s+/g, " ").trim();
+
+  // The passage selected in this page's text, or null: its words, the page,
+  // the heading it falls under, and up to QUOTE_CONTEXT characters before it
+  // in the block it starts in and after it in the one it ends in, which tell
+  // one "the pump" on the page from another.
+  function selectedPassage() {
+    const article = document.querySelector("article.prose");
+    const selection = window.getSelection();
+    if (!article || !slug || !selection || selection.isCollapsed || !selection.rangeCount) return null;
+    const range = selection.getRangeAt(0);
+    if (!article.contains(range.commonAncestorContainer)) return null;
+    const text = tidy(selection.toString());
+    if (!text) return null;
+    const blockOf = (node) => {
+      const element = node.nodeType === 1 ? node : node.parentElement;
+      const block = element && element.closest("[data-src-line]");
+      return block && article.contains(block) ? block : article;
+    };
+    const between = (from, fromOffset, to, toOffset) => {
+      const span = document.createRange();
+      span.setStart(from, fromOffset);
+      span.setEnd(to, toOffset);
+      return squash(span.toString());
+    };
+    const end = blockOf(range.endContainer);
+    let before = between(blockOf(range.startContainer), 0, range.startContainer, range.startOffset);
+    let after = between(range.endContainer, range.endOffset, end, end.childNodes.length);
+    if (before.length > QUOTE_CONTEXT) before = "…" + before.slice(-QUOTE_CONTEXT).replace(/^\\S*\\s/, "");
+    if (after.length > QUOTE_CONTEXT) after = after.slice(0, QUOTE_CONTEXT).replace(/\\s\\S*$/, "") + "…";
+    let section = "";
+    for (const heading of article.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+      const above =
+        heading === range.startContainer ||
+        heading.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING;
+      if (!above) break;
+      section = squash(heading.textContent || "");
+    }
+    const title = document.querySelector(".page-head h1");
+    return { slug, title: title ? squash(title.textContent || "") : "", text, section, before, after };
+  }
+
+  // "Add to chat" on a selection: the passage goes with the next message,
+  // and the drawer opens on it. Said once the drawer has drawn its thread,
+  // which would otherwise replace the words, when one can't go.
+  document.addEventListener("kb25:add-to-chat", async () => {
+    const passage = selectedPassage();
+    if (!passage) return;
+    window.getSelection().removeAllRanges();
+    const opening = drawer.hidden ? openDrawer() : null;
+    input.focus();
+    const same = (quote) => quote.slug === passage.slug && quote.text === passage.text && quote.before === passage.before;
+    let problem = "";
+    if (passage.text.length > MAX_QUOTE_LENGTH) {
+      problem = "A passage can be " + MAX_QUOTE_LENGTH.toLocaleString("en") + " characters at most. Select a shorter one.";
+    } else if (!quotes.some(same)) {
+      if (quotes.length >= MAX_QUOTES) problem = "A message can take " + MAX_QUOTES + " passages at most.";
+      else {
+        // What the box holds goes before the passage, and the box is left
+        // for what is to be said about it.
+        quotes.push({ ...passage, lead: input.value });
+        input.value = "";
+        saved.set("draft", null);
+        autosize();
+        renderQuotes();
+        saveQuotes();
+      }
+    }
+    if (!problem) return;
+    await opening;
+    showError(problem);
+  });
+
+  function autosize(box = input) {
+    box.style.height = "auto";
+    box.style.height = Math.min(box.scrollHeight, 200) + "px";
+  }
+
+  function sendOnEnter(event) {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
   }
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const text = input.value.trim();
-    if ((!text && !attachments.length) || busy) return;
+    const quoting = quotes.slice();
+    // A message with passages goes as written: the words before each, the
+    // passage, and the words after the last.
+    const parts = [];
+    for (const quote of quoting) {
+      if (quote.lead.trim()) parts.push({ text: quote.lead.trim() });
+      const { slug, section, before, after } = quote;
+      parts.push({ quote: { slug, text: quote.text, section, before, after } });
+    }
+    if (text) parts.push({ text });
+    if ((!parts.length && !attachments.length) || busy) return;
     if (!threadId) {
       threadId = newId();
       saved.set("thread", threadId);
@@ -817,6 +1044,7 @@ export const CHAT_SCRIPT = `
     if (!threadEngine && engine) data.append("engine", engine);
     if (modelPicker.value) data.append("model", modelPicker.value);
     if (effortPicker.value) data.append("effort", effortPicker.value);
+    if (quoting.length) data.append("parts", JSON.stringify(parts));
     const copies = await Promise.all(sending.map((item) => item.copy));
     // The n-th image's copy is "view-<n>", counting images only.
     let n = 0;
@@ -847,18 +1075,14 @@ export const CHAT_SCRIPT = `
     saved.set("draft", null);
     autosize();
     dropAttachments(sending);
+    dropQuotes(quoting);
     if (body.title) titleEl.textContent = body.title;
     threadEngine = threadEngine || engine;
     renderEngines();
     attach();
   });
 
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      form.requestSubmit();
-    }
-  });
+  input.addEventListener("keydown", sendOnEnter);
   input.addEventListener("input", () => {
     autosize();
     saved.set("draft", input.value || null);
@@ -979,13 +1203,18 @@ export const CHAT_SCRIPT = `
     }
   });
 
-  toggle.addEventListener("click", () => {
-    const open = drawer.hidden;
-    setOpen(open);
-    if (!open) return;
+  // Open the drawer, drawing what the last page left until the server answers.
+  function openDrawer() {
+    setOpen(true);
     if (!engines.length) restoreView();
-    start(true);
+    const started = start(true);
     input.focus();
+    return started;
+  }
+
+  toggle.addEventListener("click", () => {
+    if (drawer.hidden) openDrawer();
+    else setOpen(false);
   });
 
   window.addEventListener("pagehide", keepView);
@@ -993,6 +1222,7 @@ export const CHAT_SCRIPT = `
   setPages(saved.get("pages") === "1");
   input.value = saved.get("draft") || "";
   restoreImages();
+  restoreQuotes();
   // Before first paint, so a drawer that was open on the last page is simply
   // there, as that page left it.
   if (saved.get("open") === "1") {

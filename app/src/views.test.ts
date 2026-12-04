@@ -2115,6 +2115,19 @@ test("issue #9: the Add note button waits for a drag-selection to end", () => {
   assert.match(html, /document\.addEventListener\("mouseup", \(\) => \{\n\s*if \(!dragging\) return;\n\s*dragging = false;\n\s*offerSelection\(\);/);
 });
 
+test("feedback #116: a selection offers Add to chat beside Add note, on a page with the chat", () => {
+  const html = layout(pageView({ notes: [] }));
+  const script = html.slice(html.indexOf("function showAddButton(anchor)"));
+  // One pill, which keeps the selection alive across a press on either half.
+  assert.match(script, /addButton = document\.createElement\("div"\);\s*addButton\.className = "note-add";/);
+  assert.match(script, /note\.textContent = "Add note";\s*note\.addEventListener\("click", \(\) => openComposer\(anchor\)\);/);
+  // The chat takes the selection as it stands, so the pill only asks it to.
+  assert.match(script, /if \(document\.querySelector\("\[data-chat\]"\)\) \{\s*const chat = document\.createElement\("button"\);/);
+  assert.match(script, /chat\.textContent = "Add to chat";/);
+  assert.match(script, /document\.dispatchEvent\(new CustomEvent\("kb25:add-to-chat"\)\);\s*hideAddButton\(\);/);
+  assert.match(html, /\.note-add button \+ button\{border-left:1px solid var\(--line\)\}/);
+});
+
 test("pages are dark until the reader picks a theme", () => {
   const html = layout(pageView());
   assert.match(html, /return s === "light" \|\| s === "dark" \? s : "dark";/);
@@ -3400,6 +3413,55 @@ test("views: images and PDFs are attached from the paperclip, which picks only t
   assert.match(script, /canvas\.toBlob\(resolve, "image\/jpeg", 0\.85\)/);
 });
 
+test("feedback #116: a passage added from the page goes with the next message, and is kept with the draft", () => {
+  const html = layout(pageView());
+  // Its chips sit over the box, beside what is attached.
+  assert.match(html, /<div class="chat-attachments" data-chat-attachments hidden><\/div>\s*<div class="chat-quotes" data-chat-quotes hidden><\/div>\s*<textarea/);
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  // Only a selection in the page's own text, taken whole, with what is either side of it.
+  assert.match(script, /document\.addEventListener\("kb25:add-to-chat", async \(\) => \{\s*const passage = selectedPassage\(\);\s*if \(!passage\) return;/);
+  assert.match(script, /const article = document\.querySelector\("article\.prose"\);/);
+  assert.match(script, /if \(!article\.contains\(range\.commonAncestorContainer\)\) return null;/);
+  assert.match(script, /return \{ slug, title: title \? squash\(title\.textContent \|\| ""\) : "", text, section, before, after \};/);
+  // The doubled backslashes survive the template literal: a lone one would
+  // make this /s+/ and break every passage with an s in it.
+  assert.match(script, /const squash = \(text\) => text\.replace\(\/\\s\+\/g, " "\)\.trim\(\);/);
+  assert.match(script, /\.filter\(\(text\) => text\.trim\(\)\)\.join\("\\n"\);/);
+  // It opens the drawer, and is kept from page to page until a send the server took.
+  assert.match(script, /const opening = drawer\.hidden \? openDrawer\(\) : null;/);
+  assert.match(script, /saved\.set\("quotes", quotes\.length \? JSON\.stringify\(quotes\) : null\);/);
+  assert.match(script, /restoreImages\(\);\s*restoreQuotes\(\);/);
+  assert.match(script, /dropAttachments\(sending\);\s*dropQuotes\(quoting\);/);
+  // A sent one links back to its page; Send stays faded only with nothing to send.
+  assert.match(script, /const link = el\("a", "chat-quote"\);\s*link\.href = part\.quote\.href;/);
+  assert.match(html, /:has\(\.chat-attachments\[hidden\]\):has\(\.chat-quotes\[hidden\]\) \.chat-send:not\(\.chat-stop\)\{opacity:\.35/);
+});
+
+test("feedback #116: passages and words keep the order they were written in, and the model is sent that order", () => {
+  const html = layout(pageView());
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  // Adding a passage moves what is in the box to before it, and leaves the
+  // box for what is to be said about it…
+  assert.match(script, /quotes\.push\(\{ \.\.\.passage, lead: input\.value \}\);\s*input\.value = "";\s*saved\.set\("draft", null\);/);
+  // …in a box of its own, still to be changed, which sends on Enter as the box does.
+  assert.match(script, /const box = el\("textarea", "chat-input chat-lead"\);/);
+  assert.match(script, /box\.addEventListener\("keydown", sendOnEnter\);\s*box\.addEventListener\("input", \(\) => \{\s*quote\.lead = box\.value;/);
+  assert.match(script, /input\.addEventListener\("keydown", sendOnEnter\);/);
+  // Each passage is numbered as the model is told of it, the box asks about the last…
+  assert.match(script, /quoteSource\(at \+ 1, quote\)/);
+  assert.match(script, /\? "Ask about passage " \+ quotes\.length \+ "…"/);
+  // …and the message goes as written: the words before each passage, the
+  // passage, and the words after the last.
+  assert.match(
+    script,
+    /for \(const quote of quoting\) \{\s*if \(quote\.lead\.trim\(\)\) parts\.push\(\{ text: quote\.lead\.trim\(\) \}\);\s*const \{ slug, section, before, after \} = quote;\s*parts\.push\(\{ quote: \{ slug, text: quote\.text, section, before, after \} \}\);\s*\}\s*if \(text\) parts\.push\(\{ text \}\);/
+  );
+  assert.match(script, /if \(quoting\.length\) data\.append\("parts", JSON\.stringify\(parts\)\);/);
+  // A sent message shows them in that order too, numbered the same.
+  assert.match(script, /for \(const part of message\.parts\) \{\s*if \(!part\.quote\) \{\s*bubble\.append\(el\("div", "chat-user-text", part\.text\)\);/);
+  assert.match(script, /quoteSource\(\+\+n, part\.quote\)/);
+});
+
 test("views: the chat drawer is dark whichever theme the page is in", () => {
   const html = layout(pageView());
   // It wears the dark theme's own colours, the native pickers' scheme with them.
@@ -3420,8 +3482,9 @@ test("views: an unsent message, its images included, outlasts going to another p
   assert.match(script, /indexedDB\.open\("kb25\.chat", 1\)/);
   assert.equal(script.match(/draftImages\.set\(attachments\.map\(\(item\) => item\.file\)\)/g)?.length, 3);
   // Only a send the server took clears it; a failed one leaves the draft.
+  // (Adding a passage empties the box too, into the words before the passage.)
   const failed = script.indexOf("if (!res || !res.ok)");
-  const cleared = script.indexOf('saved.set("draft", null)');
+  const cleared = script.indexOf('saved.set("draft", null);\n    autosize();\n    dropAttachments(sending);');
   assert.ok(failed > 0 && cleared > failed);
   assert.match(script, /input\.value = "";\s*saved\.set\("draft", null\);\s*autosize\(\);\s*dropAttachments\(sending\);/);
 });
