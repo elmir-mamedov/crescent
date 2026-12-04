@@ -991,9 +991,11 @@ html.has-find.has-tabs .toc{padding-top:58px}
 }
 .note-pin.is-remark{background:transparent}
 .note-pin:hover{box-shadow:0 0 0 3px var(--note-bg)}
+/* Framed in the grey every other panel is: a card can hold notes of several
+   kinds, and the kind's own colour is on its badge, mark and pin. */
 .note-popover,.note-composer{
   position:fixed; z-index:70; width:min(320px,calc(100vw - 24px));
-  padding:12px 14px; border:1px solid var(--note-border); border-radius:8px;
+  padding:12px 14px; border:1px solid var(--line); border-radius:8px;
   background:var(--surface); color:var(--fg); box-shadow:var(--shadow-lg);
   display:flex; flex-direction:column; gap:10px;
 }
@@ -1011,7 +1013,7 @@ html.has-find.has-tabs .toc{padding-top:58px}
 .note-when{color:var(--muted); font-size:12px}
 .note-quote{
   color:var(--muted); font-size:13px; font-style:italic;
-  border-left:2px solid var(--note-border); padding-left:8px;
+  border-left:2px solid var(--line); padding-left:8px;
 }
 /* pre-wrap so a multi-line note keeps the shape its author gave it. */
 .note-text{font-size:14px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere}
