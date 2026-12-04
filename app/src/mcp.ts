@@ -14,6 +14,7 @@ import { makeGit } from "./git.js";
 import { readImageFile } from "./gallery.js";
 import { readTextAsset } from "./text-assets.js";
 import { makeKbWrites } from "./kb-writes.js";
+import { makePageCounter, telemetryLocation } from "./telemetry.js";
 import { collectNotes } from "./note-index.js";
 import { splitFrontmatter } from "./frontmatter.js";
 import { parseNotes, type Note, type NoteKind } from "./notes.js";
@@ -90,8 +91,18 @@ const git = makeGit(KB_DIR, sync ? (repoRoot) => sync.notifyCommit(repoRoot) : u
 // every client and every chat turn starts one.
 const install = findInstall(__dirname);
 const logs = makeLogs(install?.version ?? "checkout", install ? toFile(path.join(install.home, "kb25.log")) : toStderr);
+// Pages this server writes count toward the usage statistics, once the person
+// has said yes to them: the chat's as the chat's, any other client's as an AI
+// app's (telemetry.ts). They wait on this computer for the viewer's next report.
+const pageCounter = makePageCounter(telemetryLocation(install, KB_DIR));
 // Every write a tool makes goes through here, which commits it.
-const writes = makeKbWrites({ content, git, via: COMMIT_VIA, log: logs("kb") });
+const writes = makeKbWrites({
+  content,
+  git,
+  via: COMMIT_VIA,
+  log: logs("kb"),
+  pageWritten: (slug) => pageCounter.count(COMMIT_VIA === "chat" ? "chat" : "mcp", slug),
+});
 
 interface ListedPage {
   slug: string;
