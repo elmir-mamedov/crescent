@@ -6,8 +6,8 @@
 import { createReadStream } from "node:fs";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { assetHeaders } from "../assets.js";
-import type { ChatMessage, IncomingDocument, IncomingImage } from "../chat-store.js";
-import { messageView, type Chat, type ChatMessageView, type RunEvent, type SendInput } from "../chat.js";
+import type { ChatMessage, IncomingDocument, IncomingImage, MessagePart } from "../chat-store.js";
+import { messageView, readParts, type Chat, type ChatMessageView, type RunEvent, type SendInput } from "../chat.js";
 import { flatten } from "../content.js";
 import { GALLERY_BODY_LIMIT, imageType } from "../gallery.js";
 import { createRenderer } from "../markdown.js";
@@ -29,19 +29,26 @@ function documentPath(id: string, name: string): string {
   return `/_chat/threads/${id}/documents/${encodeURIComponent(name)}`;
 }
 
-type MessageFields = Omit<SendInput, "images" | "documents"> & { images: IncomingImage[]; documents: IncomingDocument[] };
+type MessageFields = Omit<SendInput, "images" | "documents" | "parts"> & {
+  images: IncomingImage[];
+  documents: IncomingDocument[];
+  parts: MessagePart[];
+};
 
 /**
  * A message as the drawer sends it: a multipart form, its images as `image`
- * files and the model's copy of the n-th as `view-<n>`, and its PDFs as
- * `document` files; or, from a page loaded
- * before images could be attached, JSON. Null when the form cannot be read.
+ * files and the model's copy of the n-th as `view-<n>`, its PDFs as
+ * `document` files, and, when it quotes passages from pages, its words and
+ * the passages in order as `parts`, in JSON; or, from a page loaded before
+ * images could be attached, JSON. Null when the form cannot be read.
  */
 async function readMessage(req: FastifyRequest): Promise<MessageFields | null> {
   const type = req.headers["content-type"] ?? "";
   if (!type.startsWith("multipart/form-data")) {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    return { ...messageFields((key) => body[key]), forcePages: body.forcePages === true, images: [], documents: [] };
+    const parts = readParts(body.parts);
+    if (!parts) return null;
+    return { ...messageFields((key) => body[key]), forcePages: body.forcePages === true, images: [], documents: [], parts };
   }
   let form: FormData;
   try {
@@ -70,16 +77,19 @@ async function readMessage(req: FastifyRequest): Promise<MessageFields | null> {
       .filter((entry): entry is File => typeof entry !== "string" && (entry.name !== "" || entry.size > 0))
       .map(async (file): Promise<IncomingDocument> => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }))
   );
+  const parts = readParts(form.get("parts") ?? undefined);
+  if (!parts) return null;
   return {
     ...messageFields((key) => form.get(key) ?? undefined),
     forcePages: form.get("forcePages") === "true",
     images,
     documents,
+    parts,
   };
 }
 
-/** A message's fields other than the toggle and the attachments, each only when it is a string. */
-function messageFields(field: (key: string) => unknown): Omit<SendInput, "forcePages" | "images" | "documents"> {
+/** A message's fields other than the toggle, the attachments and the parts, each only when it is a string. */
+function messageFields(field: (key: string) => unknown): Omit<SendInput, "forcePages" | "images" | "documents" | "parts"> {
   const text = (key: string) => {
     const value = field(key);
     return typeof value === "string" && value ? value : undefined;
