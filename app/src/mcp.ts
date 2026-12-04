@@ -738,7 +738,7 @@ registerTool(
   {
     title: "Search KB",
     description:
-      "Search page titles, slugs, tags, summaries, and Markdown body text. Folders are pure containers with no body and are excluded from the results. Each match reports the page's stable `id` for `[[id:<id>]]` linking, and — when the query hit the body under a heading — a `section` giving that heading's anchor, so you can link to the passage itself with `[[id:<id>#<anchor>]]`.",
+      "Search page titles, slugs, tags, summaries, and body text as the page shows it: a link counts as the text or title it shows, while Markdown syntax, link addresses and asset paths do not. Folders are pure containers with no body and are excluded from the results. Each match reports the page's stable `id` for `[[id:<id>]]` linking, and — when the query hit the body under a heading — a `section` giving that heading's anchor, so you can link to the passage itself with `[[id:<id>#<anchor>]]`.",
     inputSchema: {
       query: z.string().min(1).describe("Search query."),
       filter: filterSchema.optional().describe("Which pages to include. Defaults to live."),
