@@ -660,7 +660,7 @@ html.kb-arrived main,html.kb-arrived .toc{animation:kb-fade-in .14s ease-out}
 .telemetry-settings{display:flex; align-items:center; gap:12px; margin-top:8px}
 .telemetry-settings .telemetry-link{margin-top:0; font-size:14px}
 .telemetry-fields{display:grid; gap:4px 0; margin:12px 0 0}
-.telemetry-fields dt{font:600 13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; margin-top:8px}
+.telemetry-fields dt{font:600 13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; margin-top:8px; overflow-wrap:anywhere}
 .telemetry-fields dd{margin:0; color:var(--fg-secondary); font-size:14px; line-height:1.5}
 .telemetry-report{
   margin:0; padding:10px 12px; border-radius:6px; background:var(--code-bg); overflow-x:auto;

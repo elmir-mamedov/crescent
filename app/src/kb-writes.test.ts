@@ -97,6 +97,27 @@ test("savePage with the same slug is a plain update", async () => {
   });
 });
 
+test("every write of a page's text is told to pageWritten, and no other write is", async () => {
+  await withSpace(async ({ kb, content }) => {
+    const told: string[] = [];
+    const writes = makeKbWrites({ content, git: makeGit(kb.dir), via: "test", pageWritten: (slug) => told.push(slug) });
+
+    await writes.createPage("docs", "Deploy", "Old text\n");
+    const raw = (await content.loadRaw("docs/deploy"))!.raw.replace("Old text", "New text");
+    await writes.updatePage("docs/deploy", raw);
+    await writes.savePage("docs/deploy", raw, "release");
+    assert.deepEqual(told, ["docs/deploy", "docs/deploy", "docs/deploy"]);
+
+    // An untitled draft counts once it's saved; folders, moves and archiving aren't writing.
+    await writes.createDraft("docs");
+    await writes.createFolder("docs", "Guides");
+    await writes.renamePage("docs/release", "shipping");
+    await writes.setArchived("docs/shipping", true);
+    assert.equal(await writes.updatePage("docs/nope", raw), null);
+    assert.equal(told.length, 3);
+  });
+});
+
 test("writes that change nothing commit nothing", async () => {
   await withSpace(async ({ writes, repo }) => {
     await writes.createFolder("docs", "Guides");
