@@ -11,8 +11,10 @@ async function installerCommon() {
   const url = new URL("../installer/common.mjs", import.meta.url).href;
   return (await import(url)) as {
     logLine(p: { app: string; logFile: string }, level: string, part: string, message: string): void;
+    LOG_ROTATE_BYTES: number;
+    rotateLog(p: { logFile: string; oldLogFile: string }, maxBytes?: number): boolean;
     startServer(
-      p: { home: string; node: string; server: string; logFile: string },
+      p: { home: string; node: string; server: string; logFile: string; oldLogFile: string },
       url: string,
       options?: { timeoutMs?: number; up?: (url: string) => Promise<boolean> }
     ): Promise<Started>;
@@ -35,13 +37,16 @@ async function logOnceDone(logFile: string): Promise<string> {
 }
 
 /** A KB25_HOME whose "server" is `script`, run by this Node. */
-async function withServer(script: string, run: (p: { home: string; node: string; server: string; logFile: string }) => Promise<void>) {
+async function withServer(
+  script: string,
+  run: (p: { home: string; node: string; server: string; logFile: string; oldLogFile: string }) => Promise<void>
+) {
   const tmp = await makeTempKb();
   try {
     const server = path.join(tmp.dir, "server.mjs");
     await fs.writeFile(server, script);
     const logFile = path.join(tmp.dir, "kb25.log");
-    await run({ home: tmp.dir, node: process.execPath, server, logFile });
+    await run({ home: tmp.dir, node: process.execPath, server, logFile, oldLogFile: path.join(tmp.dir, "kb25.old.log") });
     await logOnceDone(logFile);
   } finally {
     await tmp.cleanup();
@@ -69,6 +74,38 @@ test("the launcher's log lines are the server's shape, and an unwritable log is 
   } finally {
     await tmp.cleanup();
   }
+});
+
+test("kb25.log is moved to kb25.old.log once it is past its size, replacing the one before", async () => {
+  const tmp = await makeTempKb();
+  try {
+    const { LOG_ROTATE_BYTES, rotateLog } = await installerCommon();
+    assert.equal(LOG_ROTATE_BYTES, 1024 * 1024);
+    const p = { logFile: path.join(tmp.dir, "kb25.log"), oldLogFile: path.join(tmp.dir, "kb25.old.log") };
+    assert.equal(rotateLog(p, 10), false, "no log yet");
+    await fs.writeFile(p.logFile, "short\n");
+    assert.equal(rotateLog(p, 10), false);
+    assert.equal(await fs.readFile(p.logFile, "utf8"), "short\n");
+    await fs.writeFile(p.oldLogFile, "older\n");
+    await fs.appendFile(p.logFile, "past ten bytes\n");
+    assert.equal(rotateLog(p, 10), true);
+    assert.equal(await fs.readFile(p.oldLogFile, "utf8"), "short\npast ten bytes\n");
+    await assert.rejects(fs.stat(p.logFile), { code: "ENOENT" });
+  } finally {
+    await tmp.cleanup();
+  }
+});
+
+test("starting the server rotates a full kb25.log first, and its output starts the new one", async () => {
+  await withServer('console.log("fresh"); console.log("done");', async (p) => {
+    const { LOG_ROTATE_BYTES, startServer } = await installerCommon();
+    const full = `${"x".repeat(99)}\n`.repeat(Math.ceil(LOG_ROTATE_BYTES / 100));
+    await fs.writeFile(p.logFile, full);
+    const started = await startServer(p, "http://localhost:1", { up: async () => true });
+    assert.equal(started.ok, true);
+    assert.equal(await fs.readFile(p.oldLogFile, "utf8"), full);
+    assert.match(await logOnceDone(p.logFile), /^fresh\n/);
+  });
 });
 
 test("starting the server waits for it to answer, and its output goes to kb25.log", async () => {
