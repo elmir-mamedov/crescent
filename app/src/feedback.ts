@@ -1,16 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { MAX_BODY_BYTES, isObject, readReportBody, type Facts, type SendResult } from "@elmir-mamedov/feedback";
-import { createOutbox, describeOs, logTail } from "@elmir-mamedov/feedback/node";
+import { createOutbox, describeOs } from "@elmir-mamedov/feedback/node";
+import { logDigest, type LogFiles } from "./log-digest.js";
 
 /**
  * Feedback to the developer, through @elmir-mamedov/feedback. The viewer's
  * dialog (views/corner.ts) asks GET /_feedback for what only the server knows
- * (KB25's version, the OS, Node, and the log tail) and shows it before
- * sending. POST /_feedback takes the report the dialog builds, sets those
- * facts as the server knows them, and hands it to the outbox, which sends it
- * to the relay, or keeps it and retries while the relay is out of reach.
- * Nothing leaves without a Send.
+ * (KB25's version, the OS, Node, and what it would carry of the logs) and
+ * shows it before sending. POST /_feedback takes the report the dialog
+ * builds, sets those facts as the server knows them, and hands it to the
+ * outbox, which sends it to the relay, or keeps it and retries while the
+ * relay is out of reach. Nothing leaves without a Send.
  */
 
 /** The relay every app's feedback goes through (github.com/elmir-mamedov/feedback-relay). */
@@ -26,7 +27,7 @@ export const FEEDBACK_BODY_LIMIT = MAX_BODY_BYTES;
 export interface FeedbackInfo {
   version: string;
   facts: Facts;
-  /** The log tail a report carries when ticked, or null when this copy keeps no log. */
+  /** What a report carries of the logs when ticked (log-digest.ts), or null when this copy keeps none. */
   logs: string | null;
   /** Reports waiting in the outbox. */
   queued: number;
@@ -38,10 +39,10 @@ export interface FeedbackOptions {
   outboxDir: string;
   version: string;
   install: "installed" | "checkout";
-  /** Logs whose tails a report may carry. Missing ones are skipped. */
-  logFiles: string[];
+  /** The logs a report may carry, or null for a copy that keeps none (a checkout). Missing ones are skipped. */
+  logs: LogFiles | null;
   fetch?: typeof fetch;
-  /** The home folder, shown as ~ in the log tail. */
+  /** The home folder, shown as ~ in the logs. */
   home?: string;
 }
 
@@ -108,7 +109,7 @@ export function makeFeedback(options: FeedbackOptions): Feedback {
       return {
         version: options.version,
         facts: facts(),
-        logs: logTail(options.logFiles, { home: options.home }),
+        logs: options.logs ? logDigest(options.logs, { home: options.home }) : null,
         queued: outbox.size(),
       };
     },

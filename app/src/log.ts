@@ -4,13 +4,16 @@
  *   2026-12-02T10:14:03.123Z INFO server 0.25.0 running at http://localhost:25250 …
  *
  * The time in UTC, the level, the part of crescent that wrote it and its
- * version come first, so that a feedback report's log tail (the last 40 lines
- * of kb25.log, each cut at 300 characters) dates every line and says which
- * release wrote it. The launcher and the installer write the same shape
- * (logLine in installer/common.mjs).
+ * version come first, so that what a feedback report carries of kb25.log
+ * (log-digest.ts: a summary counted from these fields, the earlier warnings
+ * and errors, and the last lines, each cut at 300 characters) dates every
+ * line and says which release wrote it. The launcher and the installer write
+ * the same shape (logLine in installer/common.mjs). A message that starts
+ * the same way each time it is written, as the summary's counts read them
+ * ("running at", "stopping", "crashed", "updating to"), keeps that start.
  *
- * A person attaches that tail to a report, so a line never carries page text,
- * a chat prompt or reply, a search, or a URL, whose path names pages.
+ * A person attaches those lines to a report, so a line never carries page
+ * text, a chat prompt or reply, a search, or a URL, whose path names pages.
  */
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
