@@ -51,6 +51,12 @@ const DARK_TOKENS = `
   --tabs-bg:rgba(11,14,20,.84); --tab-hover-bg:rgba(240,246,252,.06); --tab-open-bg:#1c2129;
   --tab-open-shadow:0 0 0 1px rgba(240,246,252,.09), 0 1px 3px rgba(0,0,0,.45);
   --active-bg:#1f2d44; --selected-bg:#253a5e;
+  /* A corner button that is on (the chat open, or the page it opens): no blue,
+     which shouts on a dark page, but a raised key, lighter than a hover, with
+     a brighter edge and its icon in full white. */
+  --corner-on-bg:linear-gradient(180deg, #343b45, #2b313a);
+  --corner-on-border:#545d68; --corner-on-fg:#f0f6fc;
+  --corner-on-shadow:inset 0 1px 0 rgba(255,255,255,.08), 0 1px 3px rgba(0,0,0,.5);
   --section-flash-glow:rgba(86,211,100,.4);
   --mark-bg:#5c4708; --mark-bg-strong:#7a5f0a; --mark-fg:#f5d67b;
   --note-bg:#134e4a; --note-bg-strong:#115e59; --note-fg:#99f6e4;
@@ -92,6 +98,7 @@ const LIGHT_TOKENS = `
   --tabs-bg:rgba(247,248,250,.86); --tab-hover-bg:rgba(15,23,42,.05); --tab-open-bg:#fff;
   --tab-open-shadow:0 0 0 1px rgba(15,23,42,.07), 0 1px 2px rgba(15,23,42,.08), 0 2px 6px rgba(15,23,42,.04);
   --active-bg:#e7efff; --selected-bg:#dbeafe;
+  --corner-on-bg:#e7efff; --corner-on-border:#2563eb; --corner-on-fg:#2563eb; --corner-on-shadow:none;
   /* The glow around the heading a section link led to, in --success-fg. */
   --section-flash-glow:rgba(22,101,52,.2);
   --mark-bg:#fde68a; --mark-bg-strong:#fcd34d; --mark-fg:#713f12;
@@ -479,7 +486,9 @@ body.dragging-page .space-current{
 }
 .theme-toggle:hover,.sidebar-show:hover,.chat-button:hover,.gallery-button:hover,.dash-button:hover,.instructions-button:hover,.feedback-button:hover,.quit-button:hover{background:var(--surface-hover-2); color:var(--fg)}
 .sidebar-show svg,.chat-button svg,.gallery-button svg,.dash-button svg,.instructions-button svg,.feedback-button svg,.quit-button svg{display:block}
-.chat-button[aria-expanded="true"],.gallery-button[aria-current],.instructions-button[aria-current],.dash-button[aria-current]{background:var(--active-bg); border-color:var(--accent); color:var(--accent)}
+.chat-button[aria-expanded="true"],.gallery-button[aria-current],.instructions-button[aria-current],.dash-button[aria-current]{
+  background:var(--corner-on-bg); border-color:var(--corner-on-border); color:var(--corner-on-fg); box-shadow:var(--corner-on-shadow);
+}
 .theme-toggle .theme-icon{display:block}
 .theme-toggle .icon-moon{display:none}
 :root[data-theme="dark"] .theme-toggle .icon-sun{display:none}
