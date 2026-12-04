@@ -1034,13 +1034,18 @@ html.has-find.has-tabs .toc{padding-top:58px}
   font:inherit; font-size:13px; cursor:pointer;
 }
 .note-kind-option.is-selected{background:var(--note-bg); color:var(--note-fg); font-weight:600}
+/* What a selection offers, in one pill over it: Add note, and Add to chat. */
 .note-add{
-  position:fixed; z-index:70; padding:5px 12px;
-  border:1px solid var(--note-border); border-radius:999px;
-  background:var(--note-pin); color:#fff;
-  font:inherit; font-size:13px; font-weight:600; cursor:pointer;
-  box-shadow:var(--shadow-md);
+  position:fixed; z-index:70; display:flex; overflow:hidden;
+  border:1px solid var(--line); border-radius:999px;
+  background:var(--surface); box-shadow:var(--shadow-md);
 }
+.note-add button{
+  padding:5px 12px; border:0; background:transparent; color:var(--fg);
+  font:inherit; font-size:13px; font-weight:600; cursor:pointer;
+}
+.note-add button:hover{background:var(--surface-hover)}
+.note-add button + button{border-left:1px solid var(--line)}
 /* Diff / history viewer */
 .button.disabled{color:var(--muted); background:var(--surface); cursor:default; opacity:.55}
 .button.disabled:hover{background:var(--surface)}
@@ -1700,6 +1705,34 @@ body.chat-open .tab-strip{right:400px}
 .chat-user-documents .chat-document{display:flex; align-items:center; gap:8px; max-width:100%; padding:8px 12px 8px 10px;
   border-radius:10px; background:var(--surface); text-decoration:none}
 .chat-user-documents .chat-document:hover{background:var(--surface-hover)}
+/* A passage added from a page: two lines of its words, run together however
+   many paragraphs it spans, over its number and the page it is from, with an
+   accent rule down its side, as a quotation. Words written before it sit in
+   a box of their own above it, borderless, so the message reads as one. In a
+   sent message it stands among the words in the same order, as a link to its
+   page, and shows three lines. */
+.chat-quotes{display:grid; gap:6px; padding-top:4px}
+.chat-quotes .chat-quote{margin:0 4px}
+/* As tall as its words, and in line with the box below. */
+.chat-input.chat-lead{min-height:0}
+.chat-quote{
+  position:relative; display:grid; gap:2px; min-width:0; padding:6px 12px 6px 10px;
+  border-left:3px solid var(--accent); border-radius:4px 10px 10px 4px; background:var(--surface-hover);
+}
+.chat-quote-text{
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+  color:var(--fg-secondary); font-size:12.5px; line-height:1.45; overflow-wrap:anywhere;
+}
+.chat-quote-source{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:11px; line-height:1.5}
+.chat-quote-number{
+  display:inline-block; min-width:16px; margin-right:6px; padding:0 4px; border-radius:999px;
+  background:var(--accent); color:var(--on-accent); font-size:10.5px; font-weight:700; line-height:16px; text-align:center;
+}
+.chat-user .chat-quote{margin:4px 0 6px; background:var(--surface); color:inherit; text-decoration:none}
+.chat-user .chat-quote:first-child{margin-top:3px}
+.chat-user .chat-quote:last-child{margin-bottom:3px}
+.chat-user .chat-quote:hover{background:var(--bg)}
+.chat-user .chat-quote .chat-quote-text{-webkit-line-clamp:3}
 .chat-attachment-remove{
   position:absolute; top:-6px; right:-6px; display:inline-flex; align-items:center; justify-content:center;
   width:20px; height:20px; padding:0 0 1px; border:2px solid var(--bg); border-radius:50%;
@@ -1735,7 +1768,7 @@ body.chat-open .tab-strip{right:400px}
 .chat-stop{background:var(--fg); color:var(--bg)}
 .chat-stop:hover{background:var(--fg-secondary)}
 /* Nothing to send yet: Send waits, faded. */
-.chat-composer:has(.chat-input:placeholder-shown):has(.chat-attachments[hidden]) .chat-send:not(.chat-stop){opacity:.35; background:var(--accent); cursor:default; transform:none}
+.chat-composer:has(.chat-input:placeholder-shown):has(.chat-attachments[hidden]):has(.chat-quotes[hidden]) .chat-send:not(.chat-stop){opacity:.35; background:var(--accent); cursor:default; transform:none}
 .chat-meta{display:flex; flex-wrap:wrap; align-items:center; gap:2px; padding:0 4px}
 .chat-engines{display:inline-flex; flex:0 0 auto; margin-right:4px; padding:2px; border:1px solid var(--line); border-radius:999px}
 .chat-engines button{

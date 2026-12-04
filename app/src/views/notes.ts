@@ -674,16 +674,37 @@ export const NOTES_SCRIPT = `
     addButton = null;
   }
 
+  /**
+   * What a selection offers: a note on it, and, on a page with the chat, a
+   * place in the chat's next message. The chat (CHAT_SCRIPT) takes the
+   * selection as it stands when "Add to chat" is pressed, all of it, since a
+   * passage in the chat, unlike a note, may run across blocks.
+   */
   function showAddButton(anchor) {
     hideAddButton();
-    addButton = document.createElement("button");
-    addButton.type = "button";
+    addButton = document.createElement("div");
     addButton.className = "note-add";
-    addButton.textContent = "Add note";
+    addButton.setAttribute("role", "toolbar");
+    addButton.setAttribute("aria-label", "Selected text");
     // Without this the button's own mousedown collapses the selection before
     // the click handler ever sees it.
     addButton.addEventListener("mousedown", (event) => event.preventDefault());
-    addButton.addEventListener("click", () => openComposer(anchor));
+    const note = document.createElement("button");
+    note.type = "button";
+    note.textContent = "Add note";
+    note.addEventListener("click", () => openComposer(anchor));
+    addButton.appendChild(note);
+    if (document.querySelector("[data-chat]")) {
+      const chat = document.createElement("button");
+      chat.type = "button";
+      chat.textContent = "Add to chat";
+      chat.title = "Ask the chat about this passage";
+      chat.addEventListener("click", () => {
+        document.dispatchEvent(new CustomEvent("kb25:add-to-chat"));
+        hideAddButton();
+      });
+      addButton.appendChild(chat);
+    }
     document.body.appendChild(addButton);
     place(addButton, anchor.rect);
   }
