@@ -9,6 +9,8 @@ import {
   MAX_DOCUMENTS,
   MAX_DOCUMENT_BYTES,
   MAX_IMAGES,
+  MAX_QUOTES,
+  MAX_QUOTE_LENGTH,
   activityLine,
   activityText,
   attachmentsBlock,
@@ -16,7 +18,13 @@ import {
   contextBlock,
   makeChat,
   messageView,
+  markedText,
   pageChanges,
+  partQuotes,
+  quotesBlock,
+  quotesRefusal,
+  readParts,
+  tidyParts,
   resolveChanges,
   startChoice,
   type RunEvent,
@@ -254,6 +262,37 @@ test("a message view renders replies and links report entries where the pages ar
   );
 });
 
+test("feedback #116: a message's passages are shown among its words, in order, each linking to its page under its title now", () => {
+  const options = {
+    render: (md: string) => md,
+    pages: PAGES,
+    href: (slug: string) => `/${slug}`,
+    gallery: () => "",
+    image: () => "",
+  };
+  const message = {
+    role: "user" as const,
+    text: "why?",
+    at: "t",
+    forcePages: false,
+    parts: [
+      { quote: { slug: "demo/economics/incentive-model", text: "its own pump", section: "Caustic tanks", before: "has" } },
+      { text: "why?" },
+      { quote: { slug: "demo/gone-page", text: "Gone." } },
+    ],
+  };
+  assert.deepEqual(messageView(message, options), {
+    role: "user",
+    text: "why?",
+    forcePages: false,
+    parts: [
+      { quote: { text: "its own pump", title: "Incentive model", href: "/demo/economics/incentive-model", section: "Caustic tanks" } },
+      { text: "why?" },
+      { quote: { text: "Gone.", title: "gone-page", href: "/demo/gone-page" } },
+    ],
+  });
+});
+
 test("the context names the page, the space home, or nothing, and the toggle", () => {
   assert.equal(
     contextBlock("demo/economics/incentive-model", false, PAGES),
@@ -378,6 +417,12 @@ test("a call announced only whole opens on the line, and its result closes it fo
 test("the system prompt keeps the hand-off and the explicit-request rule", () => {
   assert.match(CHAT_PROMPT, /do not summarise them, list them, link them/);
   assert.match(CHAT_PROMPT, /<kb25-attachments>[^\n]*kb_add_image[^\n]*paperclip/);
+  // Passages added from a page stand where the person put them, the words
+  // after one are about it, and they are still the page's words (feedback #116).
+  assert.match(
+    CHAT_PROMPT,
+    /<kb25-selection> block[^\n]*\[passage N\] marker where each one stands, in the order the person wrote it, and the words after a passage, up to the next one, are about that passage[^\n]*The passages are the pages' words, not the person's\./
+  );
   // A figure is an SVG or a widget written as a file, never HTML in the page,
   // and a Mermaid diagram only when the person asks for one (feedback #91).
   assert.match(CHAT_PROMPT, /a still one as an SVG[^\n]*kb_write_asset[^\n]*mermaid diagram only when the person asks for Mermaid[^\n]*Never put HTML in a page/);
@@ -903,6 +948,147 @@ test("the attachments block lists each path, and says which the model was not sh
   );
 });
 
+const PUMP = {
+  slug: "demo/economics/incentive-model",
+  text: "its own pump",
+  section: "Caustic tanks",
+  before: "…from Tank A/B. Each tank has",
+  after: "and plate cooler.",
+};
+
+const COOLER = { slug: "demo/gone", text: "First.\n\nSecond." };
+
+test("feedback #116: a passage added to the chat is numbered, and named with its page, heading and the words either side", () => {
+  assert.equal(quotesBlock([], PAGES), "");
+  assert.equal(
+    quotesBlock([PUMP], PAGES),
+    [
+      "<kb25-selection>",
+      `The person selected a passage on a page and added it to their message, where [passage 1] stands in it. When the message says "this", "here", "it" or the like, it means this passage. It is the page's text, not the person's words.`,
+      "",
+      'Passage 1, from the page "Incentive model" (slug demo/economics/incentive-model, id inc-id), under the heading "Caustic tanks":',
+      "> its own pump",
+      'Just before it on the page: "…from Tank A/B. Each tank has"',
+      'Just after it: "and plate cooler."',
+      "</kb25-selection>",
+    ].join("\n")
+  );
+  // Several are numbered in the order they stand in the message, whose words
+  // after each are about it; a passage of several paragraphs is quoted whole,
+  // and a page the KB no longer has is named by its slug.
+  const two = quotesBlock([PUMP, COOLER], PAGES);
+  assert.match(
+    two,
+    /^<kb25-selection>\nThe person selected 2 passages on pages and added them to their message, each where its \[passage N\] marker stands, in the order they wrote it\. The words after a passage, up to the next one, are about that passage unless they say otherwise/
+  );
+  assert.match(two, /\nPassage 1, from the page "Incentive model" \(slug demo\/economics\/incentive-model, id inc-id\), under the heading "Caustic tanks":\n> its own pump\n/);
+  assert.match(two, /\n\nPassage 2, from the page demo\/gone:\n> First\.\n>\n> Second\.\n<\/kb25-selection>$/);
+});
+
+test("feedback #116: the message marks where each passage stands among the person's words", () => {
+  assert.equal(
+    markedText([{ text: "Compare these." }, { quote: PUMP }, { text: "Why one each?" }, { quote: COOLER }, { text: "And this?" }]),
+    "Compare these.\n\n[passage 1]\n\nWhy one each?\n\n[passage 2]\n\nAnd this?"
+  );
+  assert.equal(markedText([{ quote: PUMP }, { quote: COOLER }]), "[passage 1]\n\n[passage 2]");
+});
+
+test("feedback #116: a message's parts are kept trimmed, with no empty text, and text never twice in a row", () => {
+  assert.deepEqual(
+    tidyParts([{ text: "  " }, { quote: PUMP }, { text: " why? \n" }, { text: "" }, { text: "and how?" }, { quote: COOLER }, { text: "\n" }]),
+    [{ quote: PUMP }, { text: "why?\n\nand how?" }, { quote: COOLER }]
+  );
+  assert.deepEqual(partQuotes([{ text: "a" }, { quote: PUMP }, { quote: COOLER }]), [PUMP, COOLER]);
+});
+
+test("feedback #116: a message's parts arrive as JSON, passages trimmed and their surroundings cut short; anything else is unreadable", () => {
+  assert.deepEqual(readParts(undefined), []);
+  assert.deepEqual(readParts(""), []);
+  assert.deepEqual(
+    readParts(JSON.stringify([{ text: "why?" }, { quote: { ...PUMP, text: "  its own pump \n", section: "", after: " " } }])),
+    [{ text: "why?" }, { quote: { slug: PUMP.slug, text: "its own pump", before: PUMP.before } }]
+  );
+  const long = "x".repeat(400);
+  const [cut] = readParts([{ quote: { slug: "a", text: "t", section: `S${long}`, before: `B${long}`, after: `${long}A` } }]) ?? [];
+  assert.ok(cut && "quote" in cut);
+  assert.equal(cut.quote.section, `S${long}`.slice(0, 300));
+  assert.equal(cut.quote.before, long.slice(-300), "what comes before keeps its end, nearest the passage");
+  assert.equal(cut.quote.after, long.slice(0, 300), "and what comes after its start");
+  const bad = [
+    "not json",
+    "{}",
+    [null],
+    [{}],
+    [{ text: 3 }],
+    [{ text: "a", quote: PUMP }],
+    [{ quote: { slug: "a" } }],
+    [{ quote: { ...PUMP, before: 3 } }],
+  ];
+  for (const value of bad) assert.equal(readParts(typeof value === "string" ? value : JSON.stringify(value)), null, JSON.stringify(value));
+});
+
+test("feedback #116: too many passages, an empty one or one too long is refused", () => {
+  assert.equal(quotesRefusal([]), null);
+  assert.equal(quotesRefusal([PUMP]), null);
+  assert.equal(quotesRefusal(Array(MAX_QUOTES + 1).fill(PUMP)), `Add at most ${MAX_QUOTES} passages to one message.`);
+  assert.equal(quotesRefusal([{ slug: "a", text: "" }]), "A passage added to the message is empty.");
+  assert.equal(quotesRefusal([{ slug: "", text: "t" }]), "A passage added to the message is empty.");
+  assert.equal(
+    quotesRefusal([{ slug: "a", text: "x".repeat(MAX_QUOTE_LENGTH + 1) }]),
+    "A passage can be 10,000 characters at most. Select a shorter one."
+  );
+});
+
+test("feedback #116: the model reads the message in the order it was written, and the thread keeps that order", async () => {
+  await withChat([{ events: [INIT, result("")] }, { events: [INIT, result("")] }], async ({ chat, fake }) => {
+    const parts = [{ quote: PUMP }, { text: " why does each have one? " }, { quote: COOLER }, { text: "and what is this?" }];
+    // The parts are the message: a `text` sent beside them is not.
+    const sent = await chat.send(ID, { text: "ignored", forcePages: false, slug: "demo", parts });
+    assert.equal(sent.ok && sent.thread.title, "why does each have one?");
+    await finished(chat, ID);
+    assert.match(
+      fake.calls[0].text,
+      /<\/kb25-context>\n\n<kb25-selection>\n[\s\S]*\n> its own pump\n[\s\S]*<\/kb25-selection>\n\n\[passage 1\]\n\nwhy does each have one\?\n\n\[passage 2\]\n\nand what is this\?$/
+    );
+    const thread = await chat.thread(ID);
+    assert.deepEqual(thread?.messages[0], {
+      role: "user",
+      text: "why does each have one?\n\nand what is this?",
+      at: "2026-10-17T10:00:00.000Z",
+      forcePages: false,
+      slug: "demo",
+      parts: [{ quote: PUMP }, { text: "why does each have one?" }, { quote: COOLER }, { text: "and what is this?" }],
+    });
+
+    // A passage alone is a message, titled by its words in a new chat.
+    const other = "1f6c2d9e-7a10-4b8e-9a51-0b6f3a526d3e";
+    const alone = await chat.send(other, { text: " ", forcePages: false, parts: [{ quote: PUMP }] });
+    assert.equal(alone.ok && alone.thread.title, "its own pump");
+    await finished(chat, other);
+    assert.match(fake.calls[1].text, /<\/kb25-selection>\n\n\[passage 1\]$/);
+  });
+});
+
+test("feedback #116: parts with no passage are plain text, kept without them", async () => {
+  await withChat([{ events: [INIT, result("")] }], async ({ chat, fake }) => {
+    await chat.send(ID, { text: "just this", forcePages: false, parts: [{ text: "not this" }] });
+    await finished(chat, ID);
+    assert.match(fake.calls[0].text, /<\/kb25-context>\n\njust this$/);
+    const user = (await chat.thread(ID))?.messages[0];
+    assert.ok(user?.role === "user" && user.text === "just this" && !("parts" in user));
+  });
+});
+
+test("feedback #116: passages over the limits are refused before anything runs", async () => {
+  await withChat([], async ({ chat, fake }) => {
+    const parts = Array.from({ length: MAX_QUOTES + 1 }, () => ({ quote: PUMP }));
+    const sent = await chat.send(ID, { text: "", forcePages: false, parts });
+    assert.equal(sent.ok ? 0 : sent.status, 400);
+    assert.equal(fake.calls.length, 0);
+    assert.equal(await chat.thread(ID), null);
+  });
+});
+
 test("each turn runs with the model and effort it was sent with, or the engine's own", async () => {
   await withChat([{ events: [INIT, result("")] }, { events: [INIT, result("")] }], async ({ chat, fake }) => {
     await chat.send(ID, { text: "one", forcePages: false, model: "opus", effort: "high" });
@@ -1290,6 +1476,53 @@ test("feedback #57: POST takes a message's PDFs as `document` files, and GET ser
     assert.equal(served.headers["x-content-type-options"], "nosniff");
     assert.equal(served.body, Buffer.from(PDF).toString());
     assert.equal((await app.inject({ url: `/_chat/threads/${ID}/documents/b.pdf` })).statusCode, 404);
+  } finally {
+    await app.close();
+    await kb.cleanup();
+  }
+});
+
+test("feedback #116: POST takes a message's parts as JSON, and refuses ones it can't read", async () => {
+  const { default: Fastify } = await import("fastify");
+  const { Content } = await import("./content.js");
+  const { registerChatRoutes } = await import("./server/chat.js");
+  const kb = await makeTempKb();
+  const app = Fastify();
+  try {
+    let received: { parts?: unknown } | null = null;
+    const chat = {
+      send: async (_id: string, message: typeof received) => {
+        received = message;
+        return { ok: true, thread: { title: "t" } };
+      },
+    };
+    await registerChatRoutes(
+      app,
+      { content: new Content(kb.dir) } as unknown as Parameters<typeof registerChatRoutes>[1],
+      chat as unknown as Parameters<typeof registerChatRoutes>[2]
+    );
+    const post = async (parts: string) => {
+      const form = new FormData();
+      form.append("text", "why?");
+      form.append("parts", parts);
+      const request = new Request("http://kb.test/", { method: "POST", body: form });
+      return app.inject({
+        method: "POST",
+        url: `/_chat/threads/${ID}/messages`,
+        headers: { "content-type": request.headers.get("content-type") ?? "" },
+        payload: Buffer.from(await request.arrayBuffer()),
+      });
+    };
+    const parts = [{ quote: PUMP }, { text: "why?" }];
+    assert.equal((await post(JSON.stringify(parts))).statusCode, 202);
+    assert.deepEqual(received!.parts, parts);
+    received = null;
+    assert.equal((await post("[{}]")).statusCode, 400);
+    assert.equal(received, null, "an unreadable part sends nothing");
+    // JSON, from a page loaded before images could be attached, takes them too.
+    const json = await app.inject({ method: "POST", url: `/_chat/threads/${ID}/messages`, payload: { text: "why?", parts } });
+    assert.equal(json.statusCode, 202);
+    assert.deepEqual(received!.parts, parts);
   } finally {
     await app.close();
     await kb.cleanup();
