@@ -1,15 +1,16 @@
 /**
- * The Dashboards hub, which a space's corner button opens, and its open-tasks
- * report. Its other report, the Labels view, is in labels.ts.
+ * The Dashboards hub, which a space's corner button opens, for that space or
+ * for every space, and its open-tasks report. Its other report, the Labels
+ * view, is in labels.ts.
  */
 import type { FastifyInstance } from "fastify";
-import { countPages, type SpaceInfo } from "../content.js";
-import { listImages } from "../gallery.js";
-import { filterLabelled, knownLabels, spaceNodes } from "../labels.js";
+import type { SpaceInfo } from "../content.js";
 import { collectNotes, groupNotesByPage, summarizeNotes } from "../note-index.js";
-import { countSpaceDiagrams, countWidgets } from "../space-overview.js";
-import { dashboardLayout, dashboardsLayout, labelsHref } from "../views.js";
+import { mapWithConcurrency } from "../search.js";
+import { spaceStats } from "../space-overview.js";
+import { allSpacesDashboardsLayout, dashboardLayout, dashboardsLayout, labelsHref } from "../views.js";
 import type { ServerContext } from "./context.js";
+import { queryString } from "./http.js";
 
 export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext): void {
   const { siteTitle, username, content } = ctx;
@@ -60,20 +61,15 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext
    */
   async function renderDashboardsHub(space: SpaceInfo): Promise<string> {
     const filter = space.archived ? "all" : "live";
-    const [spaces, { tree, labelSet }, titles, tasks, nodes, images, widgets] = await Promise.all([
+    const [spaces, { tree, labelSet }, titles, top] = await Promise.all([
       content.spaces(),
       spaceChrome(space.key, filter),
       content.titleIndex(),
-      collectNotes(content, filter, { space: space.key, kind: "task" }),
-      spaceNodes(content, space.key, filter),
-      listImages(content, space.key),
-      countWidgets(content, space.key),
+      content.tree(filter),
     ]);
-    const diagrams = await countSpaceDiagrams(content, nodes);
+    const { pages, diagrams, images, widgets, tasks: taskCount, labelledPages: labelledCount, labels: labelCount } =
+      await spaceStats(content, space.key, top);
     const query = `?space=${encodeURIComponent(space.key)}`;
-    const taskCount = summarizeNotes(tasks).total;
-    const labelledCount = filterLabelled(nodes, []).length;
-    const labelCount = knownLabels(labelSet, nodes).length;
 
     return dashboardsLayout({
       siteTitle: siteTitle,
@@ -83,7 +79,7 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext
       labelSet,
       titles,
       spaceTitle: space.title,
-      overview: { pages: countPages(tree), diagrams, images: images.length, widgets },
+      overview: { pages, diagrams, images, widgets },
       cards: [
         {
           href: `/_dashboard/tasks${query}`,
@@ -104,11 +100,46 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext
     });
   }
 
-  /** The Dashboards hub — what the corner button opens. */
+  /**
+   * The Dashboards hub for every space, opened from `space`, whose sidebar it
+   * keeps. Archived spaces, and the archived pages in the rest, are left out,
+   * so one live tree serves every row; a few spaces are read at a time, each
+   * reading its pages 32 at a time.
+   */
+  async function renderAllSpacesHub(space: SpaceInfo): Promise<string> {
+    const [spaces, { tree, labelSet }, titles, top] = await Promise.all([
+      content.spaces(),
+      spaceChrome(space.key, space.archived ? "all" : "live"),
+      content.titleIndex(),
+      content.tree("live"),
+    ]);
+    const rows = await mapWithConcurrency(spaces, 4, async (s) => ({
+      key: s.key,
+      title: s.title,
+      icon: s.icon,
+      stats: await spaceStats(content, s.key, top),
+    }));
+
+    return allSpacesDashboardsLayout({
+      siteTitle: siteTitle,
+      spaces,
+      spaceKey: space.key,
+      tree,
+      labelSet,
+      titles,
+      spaceTitle: space.title,
+      rows,
+      username: username,
+    });
+  }
+
+  /** The Dashboards hub — what the corner button opens. `scope=all` reports on every space. */
   app.get("/_dashboard", async (req, reply) => {
     const space = await dashboardSpace(req, reply);
     if (!space) return reply;
-    return reply.type("text/html").send(await renderDashboardsHub(space));
+    const html =
+      queryString(req.query, "scope") === "all" ? await renderAllSpacesHub(space) : await renderDashboardsHub(space);
+    return reply.type("text/html").send(html);
   });
 
   app.get("/_dashboard/tasks", async (req, reply) => {
