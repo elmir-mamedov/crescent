@@ -2454,6 +2454,17 @@ test("Help documents section linking and the pin syntax", () => {
   assert.match(html, /\{#my-anchor\}/);
 });
 
+test("Help reads in short titled sections, not one block of text", () => {
+  const html = layout(pageView());
+  const help = html.match(/<dialog class="help-dialog" data-help-dialog[\s\S]*?<\/dialog>/)?.[0] ?? "";
+  for (const heading of ["About crescent", "Reading and editing", "Organizing the sidebar", "Tabs and history", "New pages", "Labels and images", "Keyboard shortcuts", "Linking to a section"]) {
+    assert.match(help, new RegExp(`<h3>${heading}</h3>`));
+  }
+  for (const [, text] of help.matchAll(/<(?:p|li)>([\s\S]*?)<\/(?:p|li)>/g)) {
+    assert.ok(text.replace(/<[^>]+>/g, "").length <= 400, `too long for Help: ${text.slice(0, 60)}…`);
+  }
+});
+
 test("views: with sign-in off the corner keeps its tools but drops Log out", () => {
   const html = spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView);
   assert.match(html, /class="session-corner"/);
@@ -3487,7 +3498,7 @@ test("label dialog: its script builds rows without markup strings", () => {
 
 test("Help mentions labels and where to find them", () => {
   const html = layout(pageView());
-  assert.match(html, /download, label, copy its link/);
+  assert.match(html, /downloads, labels, copies its link/);
   assert.match(html, /<strong>Dashboards<\/strong> button in the corner lists and searches pages by label/);
 });
 
@@ -4008,7 +4019,7 @@ test("tabs: closing the others keeps only the open tab, and the strip slides off
 
   const html = layout(pageView());
   assert.match(html, /tabsCloseOthers\(state\);\s*save\(\);\s*for \(const item of list\.querySelectorAll\("\.tab:not\(\.is-open\)"\)\) item\.classList\.add\("is-closing"\);\s*showStrip\(false, true\);/);
-  assert.match(html, /the button at its left end closes all but the one you are on/);
+  assert.match(html, /The button at the left end of the tabs closes all but the one you are on/);
 });
 
 test("feedback #29: Cmd/Ctrl+W closes the open tab, but never the last one", () => {
@@ -4113,7 +4124,7 @@ test("feedback #38: Back and Forward lead the tab strip, and the sidebar without
   assert.match(html, /button\.disabled = !nav\.canGoForward;/);
   // One pair at a time: the strip's takes over when it slides in.
   assert.match(html, /html\.has-tabs \.sidebar-top \.page-nav\{display:none\}/);
-  assert.match(html, /The arrows at the top left go back and forward between the pages you have opened/);
+  assert.match(html, /The arrows at the top left go back and forward between pages/);
 });
 
 test("feedback #48: an arrow with nowhere to go is dim from the first paint", () => {
