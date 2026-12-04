@@ -2892,6 +2892,163 @@ test("find leaves Ctrl+F to a Mac's text fields", () => {
   assert.match(layout(pageView()), /const held = \(mac \? event\.metaKey : event\.ctrlKey\) && !event\.altKey;/);
 });
 
+/** An element as FIND_SCRIPT's Esc sees one: its tag, its type, and whether a dialog holds it. */
+class FindElement {
+  hidden = false;
+  disabled = false;
+  textContent = "";
+  value = "";
+  isContentEditable = false;
+  readonly listeners = new Map<string, (event: FindKey) => void>();
+  readonly classList = { add: () => {}, remove: () => {}, toggle: () => {} };
+  constructor(readonly tag = "div", readonly type = "", readonly inDialog = false) {}
+  addEventListener(type: string, fn: (event: FindKey) => void): void {
+    this.listeners.set(type, fn);
+  }
+  querySelector(): FindElement {
+    return new FindElement();
+  }
+  contains(): boolean {
+    return false;
+  }
+  focus(): void {}
+  select(): void {}
+  blur(): void {}
+  matches(selector: string): boolean {
+    return selector.split(", ").includes(this.tag);
+  }
+  closest(selector: string): FindElement | null {
+    return this.matches(selector) || (this.inDialog && selector.split(", ").includes("dialog")) ? this : null;
+  }
+}
+
+interface FindKey {
+  key: string;
+  isComposing: boolean;
+  defaultPrevented: boolean;
+  composedPath(): FindElement[];
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+
+/** A page's FIND_SCRIPT run on fakes: its bar, a way to open it, and Esc pressed at an element. */
+function findPage() {
+  const script = [...layout(pageView()).matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map((m) => m[1])
+    .find((s) => s.includes("window.kb25Find = "));
+  assert.ok(script, "the page carries the find script");
+  const bar = new FindElement();
+  const modal = { open: false };
+  const windowListeners = new Map<string, (event: FindKey) => void>();
+  const win: Record<string, unknown> = {
+    CSS: { highlights: new Map() },
+    getSelection: () => null,
+    addEventListener: (type: string, fn: (event: FindKey) => void) => windowListeners.set(type, fn),
+  };
+  const doc = {
+    documentElement: new FindElement("html"),
+    body: new FindElement("body"),
+    activeElement: null,
+    querySelector: (selector: string) =>
+      selector === "[data-find]" ? bar : selector === "dialog:modal" && modal.open ? new FindElement("dialog") : null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+  };
+  class Highlight {
+    priority = 0;
+    add(): void {}
+    clear(): void {}
+  }
+  new Function(
+    "window",
+    "document",
+    "CSS",
+    "Highlight",
+    "navigator",
+    "MutationObserver",
+    "sessionStorage",
+    "Element",
+    script
+  )(
+    win,
+    doc,
+    win.CSS,
+    Highlight,
+    { platform: "MacIntel" },
+    class {
+      observe(): void {}
+    },
+    { getItem: () => "", setItem: () => {} },
+    FindElement
+  );
+  const key = (): FindKey => ({
+    key: "Escape",
+    isComposing: false,
+    defaultPrevented: false,
+    composedPath: () => [],
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    stopPropagation() {},
+  });
+  return {
+    bar,
+    modal,
+    open: () => (win.kb25Find as (action: string) => boolean)("open"),
+    /** Esc pressed at an element, after what listens before the window has had it. */
+    escAt(at: FindElement, takenBefore = false): FindKey {
+      const event = { ...key(), composedPath: () => [at] };
+      if (takenBefore) event.preventDefault();
+      windowListeners.get("keydown")!(event);
+      return event;
+    },
+    escInBar(): void {
+      bar.listeners.get("keydown")!(key());
+    },
+  };
+}
+
+test("feedback #114: Esc closes the find bar from the page, not only from the bar", () => {
+  const page = findPage();
+  page.open();
+  assert.equal(page.bar.hidden, false);
+  const event = page.escAt(new FindElement("p"));
+  assert.equal(page.bar.hidden, true);
+  assert.equal(event.defaultPrevented, true);
+  // A button or a checkbox has no Esc of its own.
+  for (const at of [new FindElement("button"), new FindElement("input", "checkbox")]) {
+    page.open();
+    page.escAt(at);
+    assert.equal(page.bar.hidden, true, at.tag);
+  }
+  page.open();
+  page.escInBar();
+  assert.equal(page.bar.hidden, true);
+  // A closed bar leaves Esc to the rest of the page.
+  assert.equal(page.escAt(new FindElement("p")).defaultPrevented, false);
+});
+
+test("feedback #114: Esc leaves the find bar open where it is another's", () => {
+  const page = findPage();
+  page.open();
+  // The chat drawer or a note closed on it first.
+  page.escAt(new FindElement("p"), true);
+  // A text field keeps its own Esc.
+  page.escAt(new FindElement("textarea"));
+  page.escAt(new FindElement("input", "text"));
+  // A dialog is over the page: one of crescent's, or the feedback dialog in its shadow root.
+  page.escAt(new FindElement("button", "", true));
+  page.modal.open = true;
+  page.escAt(new FindElement("p"));
+  assert.equal(page.bar.hidden, false);
+});
+
+test("feedback #114: the chat drawer and a note keep the Esc that closes them from the find bar", () => {
+  const html = layout(pageView());
+  assert.match(html, /if \(event\.key !== "Escape"\) return;\s*\/\/[^\n]*\n\s*event\.preventDefault\(\);\s*if \(!history\.hidden\)/);
+  assert.match(html, /if \(popover \|\| composer\) event\.preventDefault\(\);\s*closePopover\(\);/);
+});
+
 test("views with no page to read leave Cmd/Ctrl+F alone", () => {
   for (const html of [folderLayout(folderView()), editLayout(editView())]) {
     assert.doesNotMatch(html, /data-find/);

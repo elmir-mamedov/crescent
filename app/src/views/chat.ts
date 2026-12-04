@@ -1196,6 +1196,8 @@ export const CHAT_SCRIPT = `
 
   drawer.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    // The drawer's Esc, which the find bar (FIND_SCRIPT) leaves alone.
+    event.preventDefault();
     if (!history.hidden) history.hidden = true;
     else {
       setOpen(false);

@@ -90,7 +90,8 @@ export const FIND_MODEL = `
  * tabs, or any of crescent's own buttons and labels, which a browser's find
  * would match too. Enter and Shift+Enter, the bar's arrows, Cmd+G and
  * Cmd+Shift+G (F3 and Shift+F3 too) step through the matches, and Esc closes
- * it. The window's Edit menu opens it through window.kb25Find.
+ * it, in the bar or anywhere else on the page that has no use for the key
+ * (feedback #114). The window's Edit menu opens it through window.kb25Find.
  *
  * Matches are drawn with the CSS Custom Highlight API, so finding changes
  * nothing in the page: NOTES_SCRIPT's marks and the rail's live entries stay as
@@ -343,6 +344,27 @@ ${FIND_MODEL}
     event.stopPropagation();
     close();
   });
+  // Esc closes the bar from the page as well, once a click there has taken the
+  // caret out of it. On the window, so that whatever else Esc closes hears it
+  // first and keeps it (preventDefault): the chat drawer, a note.
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || bar.hidden) return;
+    if (taken(event)) return;
+    event.preventDefault();
+    close();
+  });
+
+  // An Esc that is someone else's: in a dialog, or in a text field, which keeps
+  // its own Esc whether it uses it or not. Read from the path's first element,
+  // because the feedback dialog is in a shadow root, which the document's
+  // queries and the event's target do not see into.
+  function taken(event) {
+    if (document.querySelector("dialog:modal")) return true;
+    const el = event.composedPath()[0];
+    if (!(el instanceof Element)) return false;
+    if (el.closest("dialog, textarea") || el.isContentEditable) return true;
+    return el.matches("input") && !/^(button|checkbox|radio|submit|reset|image|file|range|color)$/.test(el.type);
+  }
   // A click on the arrows leaves the caret in the field, so typing goes on.
   bar.addEventListener("mousedown", (event) => {
     if (event.target instanceof Element && event.target.closest("button")) event.preventDefault();
