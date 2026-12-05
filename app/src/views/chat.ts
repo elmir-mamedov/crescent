@@ -125,24 +125,48 @@ export const CHAT_SCRIPT = `
   const quoteStrip = $("[data-chat-quotes]");
   const slug = drawer.dataset.chatSlug || "";
 
-  const saved = {
+  // The person's choices (the engine, its model and effort, Write to KB, the
+  // drawer open or closed) are kept in localStorage, for every window and
+  // every launch. The chat itself (the thread open, the message being
+  // written and its passages) is kept in sessionStorage, which this window
+  // alone reads: it outlasts going to another page, and a new launch of
+  // crescent starts on a new chat, with the earlier ones in the history
+  // (feedback #120).
+  const keep = (storage) => ({
     get(key) {
-      try { return localStorage.getItem("kb25.chat." + key); } catch { return null; }
+      try { return storage().getItem("kb25.chat." + key); } catch { return null; }
     },
     set(key, value) {
       try {
-        if (value === null) localStorage.removeItem("kb25.chat." + key);
-        else localStorage.setItem("kb25.chat." + key, value);
+        if (value === null) storage().removeItem("kb25.chat." + key);
+        else storage().setItem("kb25.chat." + key, value);
       } catch {}
     },
-  };
+  });
+  const saved = keep(() => localStorage);
+  const session = keep(() => sessionStorage);
+  // Through 0.24.0 the chat was kept in localStorage too, so a launch opened
+  // on the last one, its draft with it. Drop this once those copies have
+  // updated.
+  for (const key of ["thread", "draft", "quotes"]) saved.set(key, null);
 
   // The message being written survives going to another page, which is a
-  // page load that starts the drawer over: its text is saved with the rest
-  // ("draft"), and its images, which localStorage cannot hold, as the files
-  // themselves in IndexedDB. Where IndexedDB is out of reach (a private
-  // window, say) the images are simply not kept, as before.
+  // page load that starts the drawer over: its text and passages are kept
+  // with the rest of the chat, and its images and PDFs, which sessionStorage
+  // cannot hold, as the files themselves in IndexedDB, under a name this
+  // window keeps in sessionStorage. A page that finds no name there is the
+  // first of a new launch, and clears what earlier ones left, a file a send
+  // was refused for among them; in a browser a new tab is one too, and
+  // another tab open then keeps its files only until it goes to another
+  // page. Where IndexedDB is out of reach (a private window, say) the files
+  // are simply not kept, as before.
   const draftImages = (() => {
+    let name = session.get("files");
+    const fresh = !name;
+    if (fresh) {
+      name = newId();
+      session.set("files", name);
+    }
     let db = null;
     const open = () => {
       if (!db) {
@@ -175,18 +199,20 @@ export const CHAT_SCRIPT = `
         }
       });
     };
+    // Queued first, so this page's own saves land after it.
+    if (fresh) run("readwrite", (store) => store.clear());
     return {
-      get: () => run("readonly", (store) => store.get("images")),
+      get: () => run("readonly", (store) => store.get(name)),
       set: (files) =>
         run("readwrite", (store) =>
           files.length
-            ? store.put(files.map((file) => ({ name: file.name, type: file.type, blob: file })), "images")
-            : store.delete("images")
+            ? store.put(files.map((file) => ({ name: file.name, type: file.type, blob: file })), name)
+            : store.delete(name)
         ),
     };
   })();
 
-  let threadId = saved.get("thread");
+  let threadId = session.get("thread");
   let source = null;
   let streaming = null;
   let busy = false;
@@ -619,7 +645,7 @@ export const CHAT_SCRIPT = `
     if (!thread) {
       threadId = null;
       threadEngine = null;
-      saved.set("thread", null);
+      session.set("thread", null);
       titleEl.textContent = "New chat";
       renderEngines();
       settle(next);
@@ -883,7 +909,7 @@ export const CHAT_SCRIPT = `
   }
 
   function saveQuotes() {
-    saved.set("quotes", quotes.length ? JSON.stringify(quotes) : null);
+    session.set("quotes", quotes.length ? JSON.stringify(quotes) : null);
   }
 
   // Take a passage out: the words either side of it run on as one, where
@@ -897,7 +923,7 @@ export const CHAT_SCRIPT = `
     if (next) next.lead = joined;
     else {
       input.value = joined;
-      saved.set("draft", joined || null);
+      session.set("draft", joined || null);
       autosize();
     }
     renderQuotes();
@@ -913,7 +939,7 @@ export const CHAT_SCRIPT = `
 
   function restoreQuotes() {
     let list = [];
-    try { list = JSON.parse(saved.get("quotes") || "[]"); } catch {}
+    try { list = JSON.parse(session.get("quotes") || "[]"); } catch {}
     quotes = Array.isArray(list)
       ? list.filter((quote) => quote && typeof quote.slug === "string" && typeof quote.text === "string")
       : [];
@@ -988,7 +1014,7 @@ export const CHAT_SCRIPT = `
         // for what is to be said about it.
         quotes.push({ ...passage, lead: input.value });
         input.value = "";
-        saved.set("draft", null);
+        session.set("draft", null);
         autosize();
         renderQuotes();
         saveQuotes();
@@ -1027,7 +1053,7 @@ export const CHAT_SCRIPT = `
     if ((!parts.length && !attachments.length) || busy) return;
     if (!threadId) {
       threadId = newId();
-      saved.set("thread", threadId);
+      session.set("thread", threadId);
       // The new chat the log shows is this thread from here on.
       shownThread = threadId;
     }
@@ -1072,7 +1098,7 @@ export const CHAT_SCRIPT = `
     }
     // Sent, so no longer a draft; until here a failed send leaves it all in place.
     input.value = "";
-    saved.set("draft", null);
+    session.set("draft", null);
     autosize();
     dropAttachments(sending);
     dropQuotes(quoting);
@@ -1085,7 +1111,7 @@ export const CHAT_SCRIPT = `
   input.addEventListener("keydown", sendOnEnter);
   input.addEventListener("input", () => {
     autosize();
-    saved.set("draft", input.value || null);
+    session.set("draft", input.value || null);
   });
   pages.addEventListener("change", () => setPages(pages.checked));
   attachButton.addEventListener("click", () => fileInput.click());
@@ -1139,7 +1165,7 @@ export const CHAT_SCRIPT = `
 
   $("[data-chat-new]").addEventListener("click", () => {
     threadId = null;
-    saved.set("thread", null);
+    session.set("thread", null);
     loadThread();
     input.focus();
   });
@@ -1158,7 +1184,7 @@ export const CHAT_SCRIPT = `
       open.append(el("span", "chat-history-when", tags + when.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })));
       open.addEventListener("click", () => {
         threadId = thread.id;
-        saved.set("thread", threadId);
+        session.set("thread", threadId);
         loadThread();
       });
       row.append(open);
@@ -1171,7 +1197,7 @@ export const CHAT_SCRIPT = `
           await fetch("/_chat/threads/" + thread.id + "/delete", { method: "POST" }).catch(() => {});
           if (thread.id === threadId) {
             threadId = null;
-            saved.set("thread", null);
+            session.set("thread", null);
             await loadThread();
           }
           showHistory();
@@ -1222,7 +1248,7 @@ export const CHAT_SCRIPT = `
   window.addEventListener("pagehide", keepView);
 
   setPages(saved.get("pages") === "1");
-  input.value = saved.get("draft") || "";
+  input.value = session.get("draft") || "";
   restoreImages();
   restoreQuotes();
   // Before first paint, so a drawer that was open on the last page is simply
