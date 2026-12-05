@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { cleanLabelNames } from "../frontmatter.js";
 import { labelledPages } from "../labels.js";
 import { searchPages, searchTokens, type SearchHit } from "../search.js";
+import { findHash } from "../views/find.js";
 import type { ServerContext } from "./context.js";
 import { errorMessage, pagePath, queryString, queryStrings } from "./http.js";
 import { LABEL_FILTER_MAX } from "./labels.js";
@@ -89,7 +90,9 @@ export function registerSearchRoutes(app: FastifyInstance, ctx: ServerContext): 
       results: hits.map((hit) => ({
         slug: hit.slug,
         title: hit.title,
-        url: pagePath(hit.slug),
+        // The page opens at the first match of what was searched for, found
+        // and highlighted by its find bar (FIND_SCRIPT), rather than at its top.
+        url: browsing ? pagePath(hit.slug) : `${pagePath(hit.slug)}${findHash(query)}`,
         // Middle segments only: the space is implied and the leaf is the title.
         crumb: hit.slug.split("/").slice(1, -1).join(" / "),
         excerpt: hit.excerpt,
