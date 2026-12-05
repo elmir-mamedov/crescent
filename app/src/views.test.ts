@@ -3709,7 +3709,7 @@ test("feedback #116: a passage added from the page goes with the next message, a
   assert.match(script, /\.filter\(\(text\) => text\.trim\(\)\)\.join\("\\n"\);/);
   // It opens the drawer, and is kept from page to page until a send the server took.
   assert.match(script, /const opening = drawer\.hidden \? openDrawer\(\) : null;/);
-  assert.match(script, /saved\.set\("quotes", quotes\.length \? JSON\.stringify\(quotes\) : null\);/);
+  assert.match(script, /session\.set\("quotes", quotes\.length \? JSON\.stringify\(quotes\) : null\);/);
   assert.match(script, /restoreImages\(\);\s*restoreQuotes\(\);/);
   assert.match(script, /dropAttachments\(sending\);\s*dropQuotes\(quoting\);/);
   // A sent one links back to its page; Send stays faded only with nothing to send.
@@ -3722,7 +3722,7 @@ test("feedback #116: passages and words keep the order they were written in, and
   const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
   // Adding a passage moves what is in the box to before it, and leaves the
   // box for what is to be said about it…
-  assert.match(script, /quotes\.push\(\{ \.\.\.passage, lead: input\.value \}\);\s*input\.value = "";\s*saved\.set\("draft", null\);/);
+  assert.match(script, /quotes\.push\(\{ \.\.\.passage, lead: input\.value \}\);\s*input\.value = "";\s*session\.set\("draft", null\);/);
   // …in a box of its own, still to be changed, which sends on Enter as the box does.
   assert.match(script, /const box = el\("textarea", "chat-input chat-lead"\);/);
   assert.match(script, /box\.addEventListener\("keydown", sendOnEnter\);\s*box\.addEventListener\("input", \(\) => \{\s*quote\.lead = box\.value;/);
@@ -3755,18 +3755,35 @@ test("views: an unsent message, its images included, outlasts going to another p
   const html = layout(pageView());
   const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
   // The text is kept as it is typed and put back when the next page loads…
-  assert.match(script, /saved\.set\("draft", input\.value \|\| null\)/);
-  assert.match(script, /input\.value = saved\.get\("draft"\) \|\| "";\s*restoreImages\(\);/);
-  // …and the images, which localStorage cannot hold, as files in IndexedDB,
+  assert.match(script, /session\.set\("draft", input\.value \|\| null\)/);
+  assert.match(script, /input\.value = session\.get\("draft"\) \|\| "";\s*restoreImages\(\);/);
+  // …and the images, which sessionStorage cannot hold, as files in IndexedDB,
   // saved whenever one is attached or removed.
   assert.match(script, /indexedDB\.open\("kb25\.chat", 1\)/);
   assert.equal(script.match(/draftImages\.set\(attachments\.map\(\(item\) => item\.file\)\)/g)?.length, 3);
   // Only a send the server took clears it; a failed one leaves the draft.
   // (Adding a passage empties the box too, into the words before the passage.)
   const failed = script.indexOf("if (!res || !res.ok)");
-  const cleared = script.indexOf('saved.set("draft", null);\n    autosize();\n    dropAttachments(sending);');
+  const cleared = script.indexOf('session.set("draft", null);\n    autosize();\n    dropAttachments(sending);');
   assert.ok(failed > 0 && cleared > failed);
-  assert.match(script, /input\.value = "";\s*saved\.set\("draft", null\);\s*autosize\(\);\s*dropAttachments\(sending\);/);
+  assert.match(script, /input\.value = "";\s*session\.set\("draft", null\);\s*autosize\(\);\s*dropAttachments\(sending\);/);
+});
+
+test("feedback #120: a new launch opens the chat on a new chat, with nothing attached", () => {
+  const html = layout(pageView());
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  // The open thread, the draft and its passages last as long as the window…
+  assert.match(script, /const session = keep\(\(\) => sessionStorage\);/);
+  assert.match(script, /let threadId = session\.get\("thread"\);/);
+  assert.doesNotMatch(script, /saved\.(get|set)\("(thread|draft|quotes)"/);
+  // …and what 0.24.0 and earlier kept for good goes.
+  assert.match(script, /for \(const key of \["thread", "draft", "quotes"\]\) saved\.set\(key, null\);/);
+  // The draft's files are kept under this window's own name, and the first
+  // page of a launch, which finds none, clears what earlier windows left
+  // before it saves or reads its own.
+  assert.match(script, /let name = session\.get\("files"\);\s*const fresh = !name;\s*if \(fresh\) \{\s*name = newId\(\);\s*session\.set\("files", name\);/);
+  assert.match(script, /if \(fresh\) run\("readwrite", \(store\) => store\.clear\(\)\);\s*return \{\s*get: \(\) => run\("readonly", \(store\) => store\.get\(name\)\),/);
+  assert.doesNotMatch(script, /"images"\)/);
 });
 
 test("views: the open chat comes back as the last page left it, and the server's thread replaces it in one step", () => {
@@ -3814,7 +3831,10 @@ test("views: the chat posts to its thread and follows the turn's event stream", 
   assert.match(script, /link\.href = change\.href/);
   assert.match(script, /new DOMParser\(\)\.parseFromString\(message\.html, "text\/html"\)/);
   // Open/closed and the Write to KB toggle survive the page loads between them.
-  assert.match(script, /localStorage\.setItem\("kb25\.chat\." \+ key, value\)/);
+  assert.match(script, /storage\(\)\.setItem\("kb25\.chat\." \+ key, value\)/);
+  assert.match(script, /const saved = keep\(\(\) => localStorage\);/);
+  assert.match(script, /saved\.set\("open", open \? "1" : null\);/);
+  assert.match(script, /saved\.set\("pages", on \? "1" : null\);/);
 });
 
 test("views: the chat offers Claude or Codex for a new chat and names a thread's engine", () => {
