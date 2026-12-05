@@ -6,6 +6,11 @@
  * Matching is deliberately simple: lowercase substring containment, ANDed across
  * whitespace-separated tokens. No regex is ever built from user input, so a query
  * full of metacharacters is inert rather than dangerous or slow.
+ *
+ * A page's body is matched as a reader sees it (`plainTextBlocks`), not as its
+ * Markdown: a `[[id:…]]` link counts as the title it shows, and the syntax
+ * around the words (`:::` blocks, a link's address, an image's path) not at all,
+ * so a query never finds a page by what the page does not say.
  */
 
 import {
@@ -18,7 +23,7 @@ import {
 } from "./content.js";
 import { labelKey } from "./frontmatter.js";
 import { hasAllLabels } from "./labels.js";
-import { extractSections, plainText, type Section } from "./markdown.js";
+import { extractSections, plainTextBlocks, type Section, type TextBlock } from "./markdown.js";
 import { stripNotes } from "./notes.js";
 
 export interface SearchHit {
@@ -202,37 +207,99 @@ function wordStart(text: string, start: number, limit: number): number {
  * The heading a query's first body match sits under.
  *
  * Works in lines rather than characters on purpose: `excerptFor` above windows
- * a whitespace-collapsed copy of the body, so the index it finds cannot be
+ * a whitespace-collapsed copy of the text, so the index it finds cannot be
  * mapped back to a position in the source — but `extractSections` reports each
- * heading's line, so scanning the body line by line lines the two up directly.
+ * heading's line, and each of the page's text `blocks` the line it starts on,
+ * so the first block holding a query term lines the two up directly. The
+ * blocks are the text the page was matched on, so a term found only in the
+ * Markdown around them, such as a link's address, places no match.
  *
  * Returns undefined when the term appears only above the first heading, which is
  * the honest answer: there is no section to link to.
  */
 export function sectionFor(
   query: string,
-  body: string,
+  blocks: readonly TextBlock[],
   sections: Section[]
 ): { anchor: string; text: string } | undefined {
   if (!sections.length) return undefined;
   const tokens = searchTokens(query);
   if (!tokens.length) return undefined;
 
-  const lines = body.split("\n");
-  for (let line = 0; line < lines.length; line += 1) {
-    const haystack = normalizeText(lines[line]);
-    if (!tokens.some((token) => haystack.includes(token))) continue;
+  const hit = blocks.find((block) => {
+    const haystack = normalizeText(block.text);
+    return tokens.some((token) => haystack.includes(token));
+  });
+  if (!hit) return undefined;
 
-    let found: Section | undefined;
-    for (const section of sections) {
-      if (section.line <= line) found = section;
-      else break;
-    }
-    // A hit on the heading line itself belongs to that heading, which the
-    // `<=` above already picks; a hit before any heading belongs to none.
-    return found ? { anchor: found.anchor, text: found.text } : undefined;
+  let found: Section | undefined;
+  for (const section of sections) {
+    if (section.line <= hit.line) found = section;
+    else break;
   }
-  return undefined;
+  // A hit on the heading line itself belongs to that heading, which the
+  // `<=` above already picks; a hit before any heading belongs to none.
+  return found ? { anchor: found.anchor, text: found.text } : undefined;
+}
+
+/** What a `[[link]]` reads as: the KB's slug → title and id → slug maps. */
+interface LinkIndexes {
+  titles: Map<string, string>;
+  ids: Map<string, string>;
+}
+
+/**
+ * Both maps from one walk of the whole tree, as `Content.titleIndex` and
+ * `Content.idIndex` build them (an id two pages carry goes to the first).
+ */
+async function linkIndexes(content: Content): Promise<LinkIndexes> {
+  const titles = new Map<string, string>();
+  const ids = new Map<string, string>();
+  for (const node of flatten(await content.tree("all"))) {
+    titles.set(node.slug, node.title);
+    if (node.id && !ids.has(node.id)) ids.set(node.id, node.slug);
+  }
+  return { titles, ids };
+}
+
+/** A page's text as search reads it, and what reading it depended on. */
+interface ReadText {
+  /** The note-stripped body it was read from. */
+  source: string;
+  blocks: TextBlock[];
+  /** The blocks joined: what the body is scored and excerpted on. */
+  text: string;
+  /** Every link title and id it looked up, with the answer it got. */
+  lookups: { kind: "title" | "id"; key: string; value: string | undefined }[];
+}
+
+/**
+ * Each page's text, kept between searches. Reading a page's text costs a
+ * Markdown parse, a few milliseconds a page, and the sidebar searches the
+ * whole KB on each keystroke, so a page is read again only when its body
+ * changes or a link on it would now read differently (its target renamed,
+ * moved or gone). Keyed by the `Content`, so each KB keeps its own.
+ */
+const readTexts = new WeakMap<Content, Map<string, ReadText>>();
+
+function readText(content: Content, slug: string, source: string, links: LinkIndexes): ReadText {
+  let pages = readTexts.get(content);
+  if (!pages) readTexts.set(content, (pages = new Map()));
+  const kept = pages.get(slug);
+  const current = (lookup: ReadText["lookups"][number]) =>
+    (lookup.kind === "title" ? links.titles : links.ids).get(lookup.key) === lookup.value;
+  if (kept && kept.source === source && kept.lookups.every(current)) return kept;
+
+  const lookups: ReadText["lookups"] = [];
+  const lookUp = (kind: "title" | "id", map: Map<string, string>) => (key: string) => {
+    const value = map.get(key);
+    lookups.push({ kind, key, value });
+    return value;
+  };
+  const blocks = plainTextBlocks(source, lookUp("title", links.titles), slug, lookUp("id", links.ids));
+  const read = { source, blocks, text: blocks.map((block) => block.text).join(" "), lookups };
+  pages.set(slug, read);
+  return read;
 }
 
 function clamp(text: string, start: number): string {
@@ -273,7 +340,7 @@ export async function searchPages(
   // The label filter reads the tree nodes, so it narrows the set before a
   // single page is loaded rather than after scoring them all.
   const labelKeys = (opts.labels ?? []).map(labelKey).filter(Boolean);
-  const all = await candidates(content, filter, space);
+  const [all, links] = await Promise.all([candidates(content, filter, space), linkIndexes(content)]);
   const nodes = labelKeys.length ? all.filter((node) => hasAllLabels(node, labelKeys)) : all;
   const labelsBySlug = new Map(nodes.map((node) => [node.slug, node.labels ?? []]));
 
@@ -288,19 +355,20 @@ export async function searchPages(
     }
   });
 
-  const scored: { hit: Omit<SearchHit, "excerpt">; body: string }[] = [];
+  const scored: { hit: Omit<SearchHit, "excerpt">; body: string; read: ReadText }[] = [];
   for (const page of pages) {
     if (!page) continue;
     // Folders are pure containers with no body to match — skip them.
     if (isFolderPage(page.data)) continue;
 
     // Inline notes are annotations *about* a page, not part of it: they must
-    // not make a page match, nor window an excerpt onto comment syntax. Stripped once
-    // so scoring and the excerpt see exactly the same prose. `kb_list_notes` is
-    // how notes are found.
-    const searchable = { ...page, body: stripNotes(page.body) };
+    // not make a page match, nor window an excerpt onto comment syntax. Stripped
+    // before the page's text is read, so scoring and the excerpt see exactly the
+    // same prose. `kb_list_notes` is how notes are found.
+    const body = stripNotes(page.body);
+    const read = readText(content, page.slug, body, links);
 
-    const score = scorePage(query, searchable);
+    const score = scorePage(query, { ...page, body: read.text });
     if (score === 0) continue;
 
     scored.push({
@@ -315,34 +383,26 @@ export async function searchPages(
         summary: page.data.summary,
         score,
       },
-      body: searchable.body,
+      body,
+      read,
     });
   }
 
-  // Reading each hit's text for its excerpt and locating its section each cost
-  // a Markdown parse, so they happen after the cut rather than for every page
-  // that matched — the sidebar's type-ahead runs this on each keystroke and
-  // would otherwise parse the whole KB to throw all but ten of the results away.
+  // Locating each hit's section costs a Markdown parse, so it happens after
+  // the cut rather than for every page that matched — the sidebar's type-ahead
+  // runs this on each keystroke and would otherwise parse the whole KB to
+  // throw all but ten of the results away.
   const top = scored
     .sort((a, b) => b.hit.score - a.hit.score || a.hit.title.localeCompare(b.hit.title))
     .slice(0, limit);
-  if (!top.length) return [];
-
-  // A `[[link]]` reads as the title the page shows for it.
-  const [titles, ids] = await Promise.all([content.titleIndex(), content.idIndex()]);
-  return top.map(({ hit, body }) => ({
+  return top.map(({ hit, body, read }) => ({
     ...hit,
-    excerpt: excerptFor(
-      query,
-      plainText(body, (slug) => titles.get(slug), hit.slug, (id) => ids.get(id)),
-      hit.summary,
-      opts.excerptLead
-    ),
-    // Sections come from the same note-stripped body the match was found in,
+    excerpt: excerptFor(query, read.text, hit.summary, opts.excerptLead),
+    // Sections come from the same note-stripped body the text was read from,
     // so the line numbers line up. The ids still match the rendered page: a
     // heading inside a note comment is consumed by `kb25_note` there too, so
     // the sequence of real headings — and every id derived from it — is the
     // same either way.
-    section: sectionFor(query, body, extractSections(body)),
+    section: sectionFor(query, read.blocks, extractSections(body)),
   }));
 }
