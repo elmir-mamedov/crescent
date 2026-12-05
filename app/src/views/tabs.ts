@@ -620,8 +620,9 @@ ${TAB_MODEL}
   // instead, and is kept out of sight until it is there too: the browser
   // scrolls to a section only once the page has loaded, so its top showed
   // until then and the page jumped down (feedback #68). A #note- link is left
-  // to NOTES_SCRIPT, which opens the note where it is.
-  const toSection = navType() === "navigate" && location.hash.length > 1 && !/^#note-/.test(location.hash);
+  // to NOTES_SCRIPT, which opens the note where it is, and a #find= link, from
+  // a search result, to FIND_SCRIPT, which goes to the first match.
+  const toSection = navType() === "navigate" && location.hash.length > 1 && !/^#(note-|find=)/.test(location.hash);
   // Until the page is in place, its place is the one it had: leaving before
   // then must not keep the top of it instead.
   let placing = navType() === "navigate" && (toSection || (target > 0 && !location.hash));
