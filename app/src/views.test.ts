@@ -3769,15 +3769,17 @@ test("views: an unsent message, its images included, outlasts going to another p
   assert.match(script, /input\.value = "";\s*session\.set\("draft", null\);\s*autosize\(\);\s*dropAttachments\(sending\);/);
 });
 
-test("feedback #120: a new launch opens the chat on a new chat, with nothing attached", () => {
+test("feedback #120: a new launch starts with the chat closed, on a new chat, with nothing attached", () => {
   const html = layout(pageView());
   const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
-  // The open thread, the draft and its passages last as long as the window…
+  // The drawer open or closed, the open thread, the draft and its passages
+  // last as long as the window…
   assert.match(script, /const session = keep\(\(\) => sessionStorage\);/);
+  assert.match(script, /session\.set\("open", open \? "1" : null\);/);
   assert.match(script, /let threadId = session\.get\("thread"\);/);
-  assert.doesNotMatch(script, /saved\.(get|set)\("(thread|draft|quotes)"/);
+  assert.doesNotMatch(script, /saved\.(get|set)\("(open|thread|draft|quotes)"/);
   // …and what 0.24.0 and earlier kept for good goes.
-  assert.match(script, /for \(const key of \["thread", "draft", "quotes"\]\) saved\.set\(key, null\);/);
+  assert.match(script, /for \(const key of \["open", "thread", "draft", "quotes"\]\) saved\.set\(key, null\);/);
   // The draft's files are kept under this window's own name, and the first
   // page of a launch, which finds none, clears what earlier windows left
   // before it saves or reads its own.
@@ -3795,7 +3797,7 @@ test("views: the open chat comes back as the last page left it, and the server's
   assert.match(script, /const VIEW_KEY = "kb25\.chat\.view";/);
   assert.match(script, /if \(text\.length > VIEW_LIMIT\) sessionStorage\.removeItem\(VIEW_KEY\);\s*else sessionStorage\.setItem\(VIEW_KEY, text\);/);
   // …and the next draws it before its first paint, only for the chat it opens.
-  assert.match(script, /if \(saved\.get\("open"\) === "1"\) \{\s*setOpen\(true\);\s*restoreView\(\);\s*start\(false\);/);
+  assert.match(script, /if \(session\.get\("open"\) === "1"\) \{\s*setOpen\(true\);\s*restoreView\(\);\s*start\(false\);/);
   assert.match(script, /if \(!view \|\| \(thread \? thread\.id : null\) !== threadId\) return;/);
   // A loaded thread is drawn out of sight and put in the log at once, never
   // by emptying the log first.
@@ -3830,10 +3832,10 @@ test("views: the chat posts to its thread and follows the turn's event stream", 
   // The report links every page the turn wrote, and server text stays text.
   assert.match(script, /link\.href = change\.href/);
   assert.match(script, /new DOMParser\(\)\.parseFromString\(message\.html, "text\/html"\)/);
-  // Open/closed and the Write to KB toggle survive the page loads between them.
+  // The Write to KB toggle survives the page loads between them, and later
+  // launches too.
   assert.match(script, /storage\(\)\.setItem\("kb25\.chat\." \+ key, value\)/);
   assert.match(script, /const saved = keep\(\(\) => localStorage\);/);
-  assert.match(script, /saved\.set\("open", open \? "1" : null\);/);
   assert.match(script, /saved\.set\("pages", on \? "1" : null\);/);
 });
 
