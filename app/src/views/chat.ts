@@ -125,13 +125,13 @@ export const CHAT_SCRIPT = `
   const quoteStrip = $("[data-chat-quotes]");
   const slug = drawer.dataset.chatSlug || "";
 
-  // The person's choices (the engine, its model and effort, Write to KB, the
-  // drawer open or closed) are kept in localStorage, for every window and
-  // every launch. The chat itself (the thread open, the message being
-  // written and its passages) is kept in sessionStorage, which this window
-  // alone reads: it outlasts going to another page, and a new launch of
-  // crescent starts on a new chat, with the earlier ones in the history
-  // (feedback #120).
+  // The person's choices (the engine, its model and effort, Write to KB) are
+  // kept in localStorage, for every window and every launch. The chat itself
+  // (the drawer open or closed, the thread open, the message being written
+  // and its passages) is kept in sessionStorage, which this window alone
+  // reads: it outlasts going to another page, and a new launch of crescent
+  // starts with the drawer closed, on a new chat, with the earlier ones in
+  // the history (feedback #120).
   const keep = (storage) => ({
     get(key) {
       try { return storage().getItem("kb25.chat." + key); } catch { return null; }
@@ -146,9 +146,9 @@ export const CHAT_SCRIPT = `
   const saved = keep(() => localStorage);
   const session = keep(() => sessionStorage);
   // Through 0.24.0 the chat was kept in localStorage too, so a launch opened
-  // on the last one, its draft with it. Drop this once those copies have
-  // updated.
-  for (const key of ["thread", "draft", "quotes"]) saved.set(key, null);
+  // the drawer as the last one left it, on its chat and draft. Drop this once
+  // those copies have updated.
+  for (const key of ["open", "thread", "draft", "quotes"]) saved.set(key, null);
 
   // The message being written survives going to another page, which is a
   // page load that starts the drawer over: its text and passages are kept
@@ -274,7 +274,7 @@ export const CHAT_SCRIPT = `
     document.body.classList.toggle("chat-open", open);
     drawer.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
-    saved.set("open", open ? "1" : null);
+    session.set("open", open ? "1" : null);
     // A hidden box has no height to measure, so a draft put back while the
     // drawer was closed is sized once it shows.
     if (!open) return;
@@ -1253,7 +1253,7 @@ export const CHAT_SCRIPT = `
   restoreQuotes();
   // Before first paint, so a drawer that was open on the last page is simply
   // there, as that page left it.
-  if (saved.get("open") === "1") {
+  if (session.get("open") === "1") {
     setOpen(true);
     restoreView();
     start(false);
