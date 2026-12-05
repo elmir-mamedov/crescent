@@ -595,9 +595,10 @@ export const CHAT_SCRIPT = `
       if (event.type === "live") {
         if (!pending) return;
         pending = false;
+        // The line first, then the log to its end above it (see restoreView).
+        setActivity(next.activity);
         settle(next);
         into = pane;
-        setActivity(next.activity);
         return;
       }
       const stick = !pending && nearBottom();
@@ -736,12 +737,16 @@ export const CHAT_SCRIPT = `
         for (const message of thread.messages) renderMessage(message, next);
         if (thread.streaming) next.node.append(el("div", "chat-msg chat-assistant chat-streaming", thread.streaming));
       }
-      settle(next);
-      if (thread && typeof thread.scroll === "number") log.scrollTop = thread.scroll;
+      // The activity line goes up first: it takes its height from the log, so
+      // shown after the log was scrolled to its end, it covered the last line
+      // until the server's thread came and scrolled again, a jump with every
+      // page while a turn runs.
       if (thread && thread.running) {
         setBusy(true);
         setActivity(thread.activity);
       }
+      settle(next);
+      if (thread && typeof thread.scroll === "number") log.scrollTop = thread.scroll;
     } catch {
       // One this page cannot read (an older crescent kept it, say): the
       // thread the server sends replaces whatever of it was drawn.
