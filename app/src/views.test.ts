@@ -3805,7 +3805,11 @@ test("views: the open chat comes back as the last page left it, and the server's
   assert.doesNotMatch(script, /log\.replaceChildren\(\);/);
   // A running turn's replay goes with it, until the stream says it is live.
   assert.match(script, /if \(thread\.running\) return attach\(next\);/);
-  assert.match(script, /if \(event\.type === "live"\) \{\s*if \(!pending\) return;\s*pending = false;\s*settle\(next\);/);
+  assert.match(script, /if \(event\.type === "live"\) \{\s*if \(!pending\) return;\s*pending = false;[^}]*?setActivity\(next\.activity\);\s*settle\(next\);/);
+  // The activity line is up before the log is scrolled to its end, which it
+  // would otherwise cover by its own height until the server's thread came
+  // (feedback #102).
+  assert.match(script, /if \(thread && thread\.running\) \{\s*setBusy\(true\);\s*setActivity\(thread\.activity\);\s*\}\s*settle\(next\);/);
   // A thread asked for after another is not drawn over by the first.
   assert.match(script, /if \(ticket !== loads\) return;/);
 });
