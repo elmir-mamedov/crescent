@@ -16,7 +16,7 @@
 import type { PageNode } from "./content.js";
 import { PROSE_STYLE, threadReadMeToken } from "./read-me.js";
 import { threadInstructionsNonce } from "./space-instructions.js";
-import { IMAGE_FORMATS, imageFileName } from "./gallery.js";
+import { GALLERY_BODY_LIMIT, IMAGE_FORMATS, imageFileName } from "./gallery.js";
 import {
   isEffortName,
   isModelName,
@@ -216,7 +216,7 @@ export const MAX_IMAGES = 10;
  * The largest copy of an image shown to the model. It goes base64-encoded,
  * which grows it by a third, and Claude takes no image over 5 MB.
  */
-const MAX_VIEW_BYTES = 3_500_000;
+export const MAX_VIEW_BYTES = 3_500_000;
 
 /** Why a message's images are refused, or null when they can all be attached. */
 export function imagesRefusal(images: readonly IncomingImage[]): string | null {
@@ -256,6 +256,25 @@ export function documentsRefusal(documents: readonly IncomingDocument[]): string
     return `The PDFs are over ${limit} MB together, the most a message can send the model. Attach fewer, or smaller ones.`;
   }
   return null;
+}
+
+/**
+ * The most a message's images and PDFs may weigh together, as they were
+ * attached: what the gallery takes in one upload, so that any image attached
+ * can be put on a page. The model's copies of the images don't count, since
+ * the drawer draws them only once an image is attached. The drawer is told
+ * this limit and leaves out a file that would go over it, so that what it has
+ * attached can always be sent (feedback #124).
+ */
+export const MAX_ATTACHMENT_BYTES = GALLERY_BODY_LIMIT;
+
+/** What a message whose attachments weigh too much is told, by send() or by the route. */
+export const ATTACHMENTS_TOO_BIG = `The attachments are over ${Math.round(MAX_ATTACHMENT_BYTES / (1024 * 1024))} MB together. Attach fewer, or smaller ones.`;
+
+/** Why a message's images and PDFs are refused for what they weigh together, or null. */
+export function attachmentsRefusal(images: readonly IncomingImage[], documents: readonly IncomingDocument[]): string | null {
+  const bytes = [...images, ...documents].reduce((sum, file) => sum + file.bytes.length, 0);
+  return bytes > MAX_ATTACHMENT_BYTES ? ATTACHMENTS_TOO_BIG : null;
 }
 
 /** The most passages one message may quote. */
@@ -449,7 +468,8 @@ export function makeChat(deps: ChatDeps): Chat {
       return { ok: false, status: 400, error: "The message is empty." };
     }
     if (text.length > MAX_MESSAGE_LENGTH) return { ok: false, status: 400, error: "The message is too long." };
-    const refusal = imagesRefusal(images) ?? documentsRefusal(documents) ?? quotesRefusal(quotes);
+    const refusal =
+      imagesRefusal(images) ?? documentsRefusal(documents) ?? attachmentsRefusal(images, documents) ?? quotesRefusal(quotes);
     if (refusal) return { ok: false, status: 400, error: refusal };
     if (input.model !== undefined && !isModelName(input.model)) {
       return { ok: false, status: 400, error: "Not a model name." };

@@ -5,15 +5,19 @@ import path from "node:path";
 import type { AgentEvent, AgentStatus, Engine, EngineTurnOptions, ModelOption, Turn } from "./agent-cli.js";
 import { documentFileName, isPdf, makeChatStore } from "./chat-store.js";
 import {
+  ATTACHMENTS_TOO_BIG,
   CHAT_PROMPT,
+  MAX_ATTACHMENT_BYTES,
   MAX_DOCUMENTS,
   MAX_DOCUMENT_BYTES,
   MAX_IMAGES,
   MAX_QUOTES,
   MAX_QUOTE_LENGTH,
+  MAX_VIEW_BYTES,
   activityLine,
   activityText,
   attachmentsBlock,
+  attachmentsRefusal,
   documentsRefusal,
   contextBlock,
   makeChat,
@@ -1026,6 +1030,27 @@ test("feedback #57: too many PDFs, an empty one, one that isn't a PDF or too muc
   });
 });
 
+test("feedback #124: images and PDFs over 50 MB together are refused, the model's copies not counted", async () => {
+  assert.equal(ATTACHMENTS_TOO_BIG, "The attachments are over 50 MB together. Attach fewer, or smaller ones.");
+  const pdf = new Uint8Array(MAX_DOCUMENT_BYTES);
+  pdf.set(PDF);
+  const documents = [{ name: "a.pdf", bytes: pdf }];
+  const image = (size: number) => {
+    const bytes = new Uint8Array(size);
+    bytes.set(PNG);
+    return { name: "a.png", type: "image/png", bytes, view: new Uint8Array(MAX_VIEW_BYTES) };
+  };
+  const room = MAX_ATTACHMENT_BYTES - MAX_DOCUMENT_BYTES;
+  assert.equal(attachmentsRefusal([image(room)], documents), null);
+  assert.equal(attachmentsRefusal([image(room + 1)], documents), ATTACHMENTS_TOO_BIG);
+  await withChat([], async ({ chat, fake, kbDir }) => {
+    const sent = await chat.send(ID, { text: "hi", forcePages: false, images: [image(room + 1)], documents });
+    assert.equal(sent.ok ? "" : sent.error, ATTACHMENTS_TOO_BIG);
+    assert.equal(fake.calls.length, 0);
+    await assert.rejects(fs.access(path.join(kbDir, ".kb25", "chat", "images")));
+  });
+});
+
 test("feedback #57: a PDF is known by how it starts, and kept under a clean name", () => {
   assert.equal(isPdf(PDF), true);
   assert.equal(isPdf(PNG), false);
@@ -1616,6 +1641,47 @@ test("feedback #57: POST takes a message's PDFs as `document` files, and GET ser
     assert.equal(served.headers["x-content-type-options"], "nosniff");
     assert.equal(served.body, Buffer.from(PDF).toString());
     assert.equal((await app.inject({ url: `/_chat/threads/${ID}/documents/b.pdf` })).statusCode, 404);
+  } finally {
+    await app.close();
+    await kb.cleanup();
+  }
+});
+
+test("feedback #124: POST reads a message whose attachments are within the limit, with the model's copies on top", async () => {
+  const { default: Fastify } = await import("fastify");
+  const { Content } = await import("./content.js");
+  const { registerChatRoutes } = await import("./server/chat.js");
+  const kb = await makeTempKb();
+  const app = Fastify();
+  try {
+    let received: { images?: { bytes: Uint8Array; view?: Uint8Array }[] } | null = null;
+    const chat = {
+      send: async (_id: string, message: typeof received) => {
+        received = message;
+        return { ok: true, thread: { title: "t" } };
+      },
+    };
+    await registerChatRoutes(
+      app,
+      { content: new Content(kb.dir) } as unknown as Parameters<typeof registerChatRoutes>[1],
+      chat as unknown as Parameters<typeof registerChatRoutes>[2]
+    );
+    const form = new FormData();
+    form.append("text", "look");
+    form.append("image", new Blob([new Uint8Array(MAX_ATTACHMENT_BYTES)], { type: "image/png" }), "a.png");
+    form.append("view-0", new Blob([new Uint8Array(MAX_VIEW_BYTES)], { type: "image/jpeg" }), "view.jpg");
+    const request = new Request("http://kb.test/", { method: "POST", body: form });
+    const posted = await app.inject({
+      method: "POST",
+      url: `/_chat/threads/${ID}/messages`,
+      headers: { "content-type": request.headers.get("content-type") ?? "" },
+      payload: Buffer.from(await request.arrayBuffer()),
+    });
+    assert.equal(posted.statusCode, 202);
+    assert.deepEqual(
+      received!.images?.map((image) => [image.bytes.length, image.view?.length]),
+      [[MAX_ATTACHMENT_BYTES, MAX_VIEW_BYTES]]
+    );
   } finally {
     await app.close();
     await kb.cleanup();
