@@ -3,13 +3,15 @@ import { labelKey } from "../frontmatter.js";
 import type { KnownLabel, LabelDef } from "../labels.js";
 import { relativeAge, type NotePageGroup, type NoteSummary } from "../note-index.js";
 import type { SpaceStats } from "../space-overview.js";
-import { dashboardsHref, escapeHtml, labelsHref, slugPath, type DashboardScope } from "./html.js";
+import { daysBetween, VISIT_WINDOWS, type Day, type PageVisits, type VisitWindow } from "../visits.js";
+import { dashboardsHref, escapeHtml, labelsHref, slugPath, visitsHref, type DashboardScope } from "./html.js";
 import { labelChip, labelChips, labelColorPicker, labelSwatches } from "./labels.js";
 import { layout, type ViewNotice } from "./page.js";
+import { VISIT_DWELL_MS } from "./visits.js";
 
 /**
  * The Dashboards hub, for one space or for every space, the open-tasks
- * dashboard, and the Labels view.
+ * dashboard, the Labels view and the Visits dashboard.
  */
 
 export interface DashboardView {
@@ -109,6 +111,26 @@ export interface LabelsDashboardView {
   query: string;
   results: LabelResult[];
   notice?: ViewNotice;
+  username?: string | null;
+}
+
+export interface VisitsDashboardView {
+  siteTitle: string;
+  spaces: SpaceInfo[];
+  spaceKey: string;
+  tree: PageNode[];
+  labelSet?: LabelDef[];
+  titles: Map<string, string>;
+  spaceTitle: string;
+  window: VisitWindow;
+  /** The day counting began. */
+  since: Day;
+  today: Day;
+  /** The space's pages, and how many of them were visited within the window. */
+  pages: number;
+  visited: number;
+  most: PageVisits[];
+  least: PageVisits[];
   username?: string | null;
 }
 
@@ -542,6 +564,100 @@ export function labelsDashboardLayout(v: LabelsDashboardView): string {
 </div>
 <script>${LABEL_FILTER_SCRIPT}</script>
 <script>${LABEL_MANAGE_SCRIPT}</script>`,
+    canEdit: false,
+    username: v.username,
+  });
+}
+
+const VISIT_WINDOW_NAMES: Record<VisitWindow, string> = { "30": "Last 30 days", "90": "Last 90 days", all: "All time" };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `2026-12-06` as `6 Dec 2026`. */
+function longDay(day: Day): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+/** When a page was last visited, said from today. */
+function lastVisit(last: Day | null, today: Day): string {
+  if (!last) return "never visited";
+  const ago = daysBetween(last, today);
+  if (ago <= 0) return "last today";
+  if (ago === 1) return "last yesterday";
+  return `last ${ago} days ago`;
+}
+
+function visitRow(page: PageVisits, v: VisitsDashboardView): string {
+  const trail = sectionTrail(page.slug, v.titles);
+  return `<li class="visit-row">
+        <div class="visit-page">
+          <a class="visit-title" href="${slugPath(page.slug)}">${escapeHtml(page.title)}</a>
+          ${trail ? `<p class="task-crumb">${escapeHtml(trail)}</p>` : ""}
+        </div>
+        <div class="visit-numbers">
+          <span class="visit-days">${page.days} ${page.days === 1 ? "day" : "days"}</span>
+          <span class="visit-last">${lastVisit(page.last, v.today)}</span>
+        </div>
+      </li>`;
+}
+
+function visitList(title: string, pages: PageVisits[], empty: string, v: VisitsDashboardView): string {
+  const body = pages.length
+    ? `<ol class="visit-rows">
+      ${pages.map((page) => visitRow(page, v)).join("\n      ")}
+    </ol>`
+    : `<p class="dash-empty">${escapeHtml(empty)}</p>`;
+  return `<section class="visit-list">
+    <h2>${escapeHtml(title)}</h2>
+    ${body}
+  </section>`;
+}
+
+/**
+ * The Visits dashboard for one space (feedback #128): the pages visited on
+ * the most days within the window, then those visited on the fewest,
+ * never-visited first. A space small enough to fit both lists shows each page
+ * in one only. Each window is a link of its own, so it is a URL.
+ */
+export function visitsDashboardLayout(v: VisitsDashboardView): string {
+  const windows = VISIT_WINDOWS.map(
+    (w) =>
+      `<a href="${escapeHtml(visitsHref(v.spaceKey, w))}"${w === v.window ? ' aria-current="page"' : ""}>${VISIT_WINDOW_NAMES[w]}</a>`
+  ).join("\n    ");
+  const unvisited = v.pages - v.visited;
+  const stats = [
+    statCard(String(v.visited), v.visited === 1 ? "page visited" : "pages visited"),
+    statCard(String(unvisited), "not visited"),
+  ].join("\n    ");
+  const over = v.window === "all" ? "since counting began" : `in the ${VISIT_WINDOW_NAMES[v.window].toLowerCase()}`;
+  const lists = v.pages
+    ? `<div class="visit-lists">
+    ${visitList("Most visited", v.most, `No page visited ${over}.`, v)}
+    ${visitList("Least visited", v.least, "Every page here is among the most visited.", v)}
+  </div>`
+    : `<p class="dash-empty">No pages in <strong>${escapeHtml(v.spaceTitle)}</strong> yet.</p>`;
+
+  return layout({
+    siteTitle: v.siteTitle,
+    spaces: v.spaces,
+    spaceKey: v.spaceKey,
+    tree: v.tree,
+    labelSet: v.labelSet,
+    activeSlug: "",
+    titles: v.titles,
+    title: `${v.spaceTitle} · Visits`,
+    corner: { page: "dashboards", within: true },
+    contentHtml: `<div class="dash">
+  ${dashboardsBackLink(v.spaceKey)}
+  <p class="dash-lede">The pages in this space you visit most and least. A page counts once a day, when it stays on screen for ${VISIT_DWELL_MS / 1000} seconds; folders and the space's home page don't count. Counting began on ${longDay(v.since)}.</p>
+  <nav class="dash-scope" aria-label="Count visits over">
+    ${windows}
+  </nav>
+  <div class="stat-row">
+    ${stats}
+  </div>
+  ${lists}
+</div>`,
     canEdit: false,
     username: v.username,
   });

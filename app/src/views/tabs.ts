@@ -30,6 +30,12 @@ export function tabStrip(title: string, options: { scrollMemory?: boolean } = {}
 }
 
 /**
+ * Where the window, as it opens, leaves the address of the tab it puts back
+ * from last time, in sessionStorage as JSON.
+ */
+export const REOPENED_KEY = "kb25.reopened";
+
+/**
  * Back and Forward, as in a browser (feedback #38): what a swipe between
  * pages does, for a click. crescent's window has no toolbar of its own to
  * hold them. They lead the tab strip, before Close other tabs; with no strip
@@ -352,6 +358,8 @@ ${TAB_MODEL}
     const last = state.tabs.find((t) => t.id === state.active);
     if (last && last.url !== "/") {
       save();
+      // Not chosen today, so it isn't a visit (views/visits.ts).
+      write("sessionStorage", ${JSON.stringify(REOPENED_KEY)}, last.url);
       location.replace(last.url);
       return;
     }

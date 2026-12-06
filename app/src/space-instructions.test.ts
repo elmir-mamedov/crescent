@@ -32,6 +32,7 @@ import {
 } from "./space-instructions.js";
 import { makePageCounter } from "./telemetry.js";
 import { git, makeTempKb, pathExists, type TempKb } from "./test-helpers.js";
+import { makeVisits } from "./visits.js";
 
 /** A fixture for the pure helpers, with no filesystem involved. */
 function instructions(over: Partial<SpaceInstructions> = {}): SpaceInstructions {
@@ -240,6 +241,7 @@ async function withEditor(run: (ctx: { app: FastifyInstance; kb: TempKb; content
       writes,
       seen: makeSeenPages(kb.dir, async () => []),
       pageCounter: makePageCounter({ file: path.join(kb.dir, ".kb25", "telemetry.json"), url: null }),
+      visits: makeVisits(kb.dir),
     };
     const ctx = { ...site, render: makeRender(site) };
     registerFormParser(app);

@@ -4236,6 +4236,8 @@ test("tabs: only crescent's own window reopens what it had open", () => {
   // Once per window, on the home page it opens on, and only with a window's own storage.
   assert.match(script, /if \(fresh && reopen && here === "\/"\) \{/);
   assert.match(script, /const fresh = windowed && !state;/);
+  // The tab put back is marked, so it isn't counted as visited (views/visits.ts).
+  assert.match(script, /write\("sessionStorage", "kb25\.reopened", last\.url\);\s*location\.replace\(last\.url\);/);
 });
 
 test("tabs: Cmd/Ctrl-click on a link opens a tab, and shift-click starts a range at the page clicked", () => {

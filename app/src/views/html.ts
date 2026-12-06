@@ -1,6 +1,7 @@
 /**
  * What every view builds with: HTML escaping, and the viewer's own URLs.
  */
+import type { VisitWindow } from "../visits.js";
 
 export function escapeHtml(s: string): string {
   return s
@@ -43,4 +44,10 @@ export function labelsHref(spaceKey: string, labels: readonly string[] = [], que
   for (const label of labels) params.append("label", label);
   if (query) params.set("q", query);
   return `/_dashboard/labels?${params.toString()}`;
+}
+
+/** Where a space's Visits dashboard lives, counting over `window`. */
+export function visitsHref(spaceKey: string, window: VisitWindow = "30"): string {
+  const href = `/_dashboard/visits?space=${encodeURIComponent(spaceKey)}`;
+  return window === "30" ? href : `${href}&days=${window}`;
 }

@@ -11,6 +11,7 @@ import { makeTempKb } from "./test-helpers.js";
 import { registerFormParser } from "./server/http.js";
 import { makeRender } from "./server/render.js";
 import { registerTelemetryRoutes } from "./server/telemetry.js";
+import { makeVisits } from "./visits.js";
 import {
   DEFAULT_TELEMETRY_URL,
   MEANINGS,
@@ -282,6 +283,7 @@ test("telemetry: a page shown counts as opened; a folder, a missing page and a p
       writes,
       seen: makeSeenPages(kb.dir, async () => []),
       pageCounter: { count: (event, slug) => opened.push(`${event} ${slug}`) },
+      visits: makeVisits(kb.dir),
     });
 
     assert.equal((await render.renderPage("docs/deploy")).status, 200);

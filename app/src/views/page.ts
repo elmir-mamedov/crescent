@@ -14,6 +14,7 @@ import { DOWNLOAD_MENU_SCRIPT, downloadMenu, PRINT_SCRIPT } from "./print.js";
 import { SIDEBAR_RENDER_HOLD, sidebarHtml } from "./sidebar.js";
 import { tabStrip } from "./tabs.js";
 import { FOLDER_ICON, MOVE_SCRIPT, renderTree } from "./tree.js";
+import { visitScript } from "./visits.js";
 import { WIDGETS_SCRIPT } from "./widgets.js";
 
 /**
@@ -77,6 +78,8 @@ export interface PageView {
   username?: string | null;
   /** The corner page this view is (the gallery, a dashboard), marked in the corner. */
   corner?: CornerHere;
+  /** Count the page as visited once it has been on screen a while (views/visits.ts). */
+  visit?: boolean;
 }
 
 export interface ArchiveView {
@@ -238,6 +241,7 @@ ${notesData ? `<script>${NOTES_SCRIPT}</script>` : ""}
 ${hasDiagram || v.contentHtml.includes("<img ") ? DIAGRAM_VIEWER : ""}
 ${hasDiagram ? MERMAID_SCRIPT : ""}
 ${v.contentHtml.includes('class="widget-frame"') ? `<script>${WIDGETS_SCRIPT}</script>` : ""}
+${v.visit && v.activeSlug ? visitScript(v.activeSlug) : ""}
 </body>
 </html>`;
 }
