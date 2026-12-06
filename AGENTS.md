@@ -7,6 +7,8 @@ This file holds what every task in this repository needs. The rest sits beside w
 - **Module headers:** the comment at the top of a module says what it owns and the rules for changing it. Read it before changing the module.
 - **`docs/`:** reference that no one folder owns, such as `docs/naming.md`.
 
+Keep this file to what every task needs, and put the rest in one of those places. `app/src/agents-md.test.ts` holds it to a size both tools read whole.
+
 ## Project structure
 
 crescent is a lean Markdown knowledge-base viewer. The app and its package files are in `app/`, and its code is in `app/src/`, one module per responsibility:
