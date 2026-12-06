@@ -1,3 +1,4 @@
+import { MAX_ATTACHMENT_BYTES, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_IMAGES, MAX_VIEW_BYTES } from "../chat.js";
 import { IMAGE_ACCEPT } from "../gallery.js";
 import { escapeHtml } from "./html.js";
 
@@ -92,6 +93,11 @@ export function chatDrawer(slug: string): string {
  * with a smaller JPEG drawn from it here, which is what the model is shown:
  * the server has no way to shrink an image, and a screenshot is often more
  * than Claude takes.
+ *
+ * The limits on what a message carries are the server's (chat.ts), written
+ * into this script, and a file that would go over one is left out when it is
+ * attached, not refused once the message is sent: what is attached can then
+ * always be sent (feedback #124).
  *
  * A passage selected on a page goes with the next message too ("Add to
  * chat", which NOTES_SCRIPT offers on a selection): its words, the page and
@@ -238,8 +244,11 @@ export const CHAT_SCRIPT = `
   // a PDF, and for an image a URL to show it by and the copy for the model (a
   // promise of a JPEG, or of null).
   let attachments = [];
-  const MAX_IMAGES = 10;
-  const MAX_DOCUMENTS = 5;
+  const MAX_IMAGES = ${MAX_IMAGES};
+  const MAX_DOCUMENTS = ${MAX_DOCUMENTS};
+  const MAX_DOCUMENT_BYTES = ${MAX_DOCUMENT_BYTES};
+  const MAX_ATTACHMENT_BYTES = ${MAX_ATTACHMENT_BYTES};
+  const MAX_VIEW_BYTES = ${MAX_VIEW_BYTES};
   // The passages going with the next message, in the order they were added,
   // each with the words written before it (\`lead\`), since the one before or
   // the start; the box holds the words after the last. Kept with the draft as
@@ -993,8 +1002,8 @@ export const CHAT_SCRIPT = `
     if (since.length) draftImages.set(attachments.map((item) => item.file));
   }
 
-  // Take what was picked or dropped: images and PDFs, each up to its limit,
-  // and say what was left out.
+  // Take what was picked or dropped: each image and PDF the message still
+  // has room for, by count and by size, and say what was left out.
   function attachFiles(files) {
     const list = Array.from(files || []);
     const pdfs = list.filter(isPdf);
@@ -1002,19 +1011,50 @@ export const CHAT_SCRIPT = `
     const others = list.filter((file) => !isPdf(file) && !isImage(file));
     // Codex can't read a PDF, so a Codex chat leaves them out (feedback #57).
     const codex = (threadEngine || chosenEngine()) === "codex";
-    const imageRoom = Math.max(0, MAX_IMAGES - attachments.filter((item) => !item.pdf).length);
-    const pdfRoom = codex ? 0 : Math.max(0, MAX_DOCUMENTS - attachments.filter((item) => item.pdf).length);
-    for (const file of images.slice(0, imageRoom).concat(pdfs.slice(0, pdfRoom))) attachments.push(attachment(file));
+    const weight = (items) => items.reduce((sum, item) => sum + item.file.size, 0);
+    let imageCount = attachments.filter((item) => !item.pdf).length;
+    let pdfCount = attachments.length - imageCount;
+    let bytes = weight(attachments);
+    let pdfBytes = weight(attachments.filter((item) => item.pdf));
+    let tooManyImages = false;
+    let tooManyPdfs = false;
+    const overPdfBytes = [];
+    const overBytes = [];
+    for (const file of codex ? images : images.concat(pdfs)) {
+      const pdf = isPdf(file);
+      if (!pdf && imageCount >= MAX_IMAGES) tooManyImages = true;
+      else if (pdf && pdfCount >= MAX_DOCUMENTS) tooManyPdfs = true;
+      else if (pdf && pdfBytes + file.size > MAX_DOCUMENT_BYTES) overPdfBytes.push(file.name);
+      else if (bytes + file.size > MAX_ATTACHMENT_BYTES) overBytes.push(file.name);
+      else {
+        attachments.push(attachment(file));
+        bytes += file.size;
+        if (pdf) {
+          pdfCount += 1;
+          pdfBytes += file.size;
+        } else {
+          imageCount += 1;
+        }
+      }
+    }
     renderAttachments();
     draftImages.set(attachments.map((item) => item.file));
     const problems = [];
+    const leftOut = (names) => names.join(", ") + (names.length === 1 ? " was" : " were") + " left out.";
+    const megabytes = (limit) => Math.round(limit / (1024 * 1024)) + " MB";
     if (others.length) {
       const names = others.map((file) => file.name).join(", ");
       problems.push("Only images and PDFs can be attached; " + names + (others.length === 1 ? " is neither." : " are neither."));
     }
-    if (images.length > imageRoom) problems.push("A message can take " + MAX_IMAGES + " images at most.");
+    if (tooManyImages) problems.push("A message can take " + MAX_IMAGES + " images at most.");
     if (codex && pdfs.length) problems.push("PDFs work only with Claude Code for now, so they were left out.");
-    else if (pdfs.length > pdfRoom) problems.push("A message can take " + MAX_DOCUMENTS + " PDFs at most.");
+    else if (tooManyPdfs) problems.push("A message can take " + MAX_DOCUMENTS + " PDFs at most.");
+    if (overPdfBytes.length) {
+      problems.push("A message can send the model " + megabytes(MAX_DOCUMENT_BYTES) + " of PDFs at most, so " + leftOut(overPdfBytes));
+    }
+    if (overBytes.length) {
+      problems.push("A message can take " + megabytes(MAX_ATTACHMENT_BYTES) + " of attachments at most, so " + leftOut(overBytes));
+    }
     if (problems.length) showError(problems.join(" "));
   }
 
@@ -1228,12 +1268,14 @@ export const CHAT_SCRIPT = `
     if (effortPicker.value) data.append("effort", effortPicker.value);
     if (quoting.length) data.append("parts", JSON.stringify(parts));
     const copies = await Promise.all(sending.map((item) => item.copy));
-    // The n-th image's copy is "view-<n>", counting images only.
+    // The n-th image's copy is "view-<n>", counting images only. One too big
+    // for the model would be dropped by the server, and could take the
+    // message over what it reads, so it stays here.
     let n = 0;
     sending.forEach((item, at) => {
       if (item.pdf) return data.append("document", item.file, item.file.name);
       data.append("image", item.file, item.file.name);
-      if (copies[at]) data.append("view-" + n, copies[at], "view.jpg");
+      if (copies[at] && copies[at].size <= MAX_VIEW_BYTES) data.append("view-" + n, copies[at], "view.jpg");
       n += 1;
     });
     let res = null;

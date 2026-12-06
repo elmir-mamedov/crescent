@@ -31,6 +31,7 @@ import {
   type SpacesView,
   type UpdateGateView,
 } from "./views.js";
+import { MAX_ATTACHMENT_BYTES, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_IMAGES, MAX_VIEW_BYTES } from "./chat.js";
 import type { PageNode } from "./content.js";
 import type { IndexedNote } from "./note-index.js";
 import type { Section } from "./markdown.js";
@@ -3693,6 +3694,20 @@ test("views: images and PDFs are attached from the paperclip, which picks only t
   assert.match(script, /canvas\.toBlob\(resolve, "image\/jpeg", 0\.85\)/);
 });
 
+test("feedback #124: the drawer is told the server's limits, and leaves out a file over one when it is attached", () => {
+  const html = layout(pageView());
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  assert.match(script, new RegExp(`const MAX_IMAGES = ${MAX_IMAGES};\\s*const MAX_DOCUMENTS = ${MAX_DOCUMENTS};`));
+  assert.match(script, new RegExp(`const MAX_DOCUMENT_BYTES = ${MAX_DOCUMENT_BYTES};\\s*const MAX_ATTACHMENT_BYTES = ${MAX_ATTACHMENT_BYTES};`));
+  assert.match(script, new RegExp(`const MAX_VIEW_BYTES = ${MAX_VIEW_BYTES};`));
+  // Each file in turn, against what is attached already and what it took before it.
+  assert.match(
+    script,
+    /else if \(pdf && pdfBytes \+ file\.size > MAX_DOCUMENT_BYTES\) overPdfBytes\.push\(file\.name\);\s*else if \(bytes \+ file\.size > MAX_ATTACHMENT_BYTES\) overBytes\.push\(file\.name\);\s*else \{\s*attachments\.push\(attachment\(file\)\);/
+  );
+  assert.match(script, /"A message can take " \+ megabytes\(MAX_ATTACHMENT_BYTES\) \+ " of attachments at most, so " \+ leftOut\(overBytes\)/);
+});
+
 test("feedback #116: a passage added from the page goes with the next message, and is kept with the draft", () => {
   const html = layout(pageView());
   // Its chips sit over the box, beside what is attached.
@@ -3872,9 +3887,13 @@ test("views: the chat posts to its thread and follows the turn's event stream", 
   // numbered among the images; a PDF goes as it is.
   assert.match(script, /if \(item\.pdf\) return data\.append\("document", item\.file, item\.file\.name\);/);
   // A Codex chat leaves PDFs out, and says why (feedback #57).
-  assert.match(script, /const pdfRoom = codex \? 0 :/);
+  assert.match(script, /for \(const file of codex \? images : images\.concat\(pdfs\)\) \{/);
   assert.match(script, /PDFs work only with Claude Code for now, so they were left out\./);
-  assert.match(script, /data\.append\("image", item\.file, item\.file\.name\);\s*if \(copies\[at\]\) data\.append\("view-" \+ n, copies\[at\], "view\.jpg"\);\s*n \+= 1;/);
+  // A copy too big for the server to keep stays behind (feedback #124).
+  assert.match(
+    script,
+    /data\.append\("image", item\.file, item\.file\.name\);\s*if \(copies\[at\] && copies\[at\]\.size <= MAX_VIEW_BYTES\) data\.append\("view-" \+ n, copies\[at\], "view\.jpg"\);\s*n \+= 1;/
+  );
   assert.match(script, /new EventSource\("\/_chat\/threads\/" \+ threadId \+ "\/events"\)/);
   assert.match(script, /"\/_chat\/status" \+ \(fresh \? "\?fresh=1" : ""\)/);
   // The report links every page the turn wrote, and server text stays text.
