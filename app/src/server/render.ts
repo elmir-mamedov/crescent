@@ -6,7 +6,7 @@ import path from "node:path";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { run } from "../child.js";
 import { isFolderPage, type PageNode, type SpaceInfo, type TreeFilter } from "../content.js";
-import { cleanLabelNames } from "../frontmatter.js";
+import { cleanLabelNames, splitFrontmatter } from "../frontmatter.js";
 import { loadLabelSet, type LabelDef } from "../labels.js";
 import { createRenderer, noteSegments, type Section } from "../markdown.js";
 import { parseNotes } from "../notes.js";
@@ -240,6 +240,10 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     // back to the raw "_instructions" leaf.
     const isInstructions = isInstructionsSlug(page.slug);
     const spaceTitle = spaces.find((s) => s.key === spaceKey)?.title ?? spaceKey;
+    // Its editor shows only the text the LLM is sent: the header above it holds
+    // a title and an id that no one needs to see or change, and a save keeps it
+    // as it is on disk.
+    const raw = options.raw ?? page.raw;
 
     const html = editLayout({
       siteTitle: siteTitle,
@@ -252,7 +256,7 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       title: isInstructions
         ? `${spaceTitle} instructions`
         : titles.get(page.slug) ?? fallbackTitle,
-      raw: options.raw ?? page.raw,
+      raw: isInstructions ? splitFrontmatter(raw).body : raw,
       error: options.error,
       notice: options.notice,
       username: username,

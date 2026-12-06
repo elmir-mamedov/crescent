@@ -5,6 +5,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { isFolderPage, type CreatePageMutation, type DeleteMutation } from "../content.js";
+import { splitFrontmatter } from "../frontmatter.js";
 import { downloadPage } from "../page-export.js";
 import { parseWordDiff } from "../diff.js";
 import type { PageSave, Written } from "../kb-writes.js";
@@ -20,6 +21,18 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
   async function slugIsFolder(slug: string): Promise<boolean> {
     const page = await content.load(slug);
     return page ? isFolderPage(page.data) : false;
+  }
+
+  /**
+   * The source an edit form sent: the whole file as `markdown`, or, from the
+   * space-instructions editor, only its body as `body`, which goes under the
+   * header the file has on disk.
+   */
+  async function postedSource(slug: string, form: unknown): Promise<string | null> {
+    const body = formString(form, "body");
+    if (body === null) return formString(form, "markdown");
+    const page = await content.loadRaw(slug);
+    return page ? splitFrontmatter(page.raw).header + body : body;
   }
 
   async function renderDiffPage(
@@ -204,7 +217,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
   app.post("/_edit/*", async (req, reply) => {
     const slug = (req.params as { "*": string })["*"] ?? "";
     if (await slugIsFolder(slug)) return reply.redirect(pagePath(slug), 303);
-    const markdown = formString(req.body, "markdown");
+    const markdown = await postedSource(slug, req.body);
     if (markdown === null) {
       const { status, html } = await renderEditPage(slug, {
         error: "Missing markdown form field.",

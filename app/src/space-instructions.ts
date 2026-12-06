@@ -19,7 +19,8 @@ import { parsePage, stringifyPage } from "./frontmatter.js";
  * appears in the sidebar, `kb_search`, the note sweep, or `resources/list`. But
  * `Content.resolve` does *not* apply that rule, so `<space>/_instructions`
  * resolves like any other slug — which is why the existing editor, diff viewer
- * and per-space auto-commit all work on it untouched.
+ * and per-space auto-commit all work on it. The editor shows only the body,
+ * though: the frontmatter header is plumbing, and a save keeps it as it is.
  *
  * Both surfaces share this module: `mcp.ts` delivers the text to the model and
  * enforces the read-before-write token; `server/spaces.ts` scaffolds and edits
