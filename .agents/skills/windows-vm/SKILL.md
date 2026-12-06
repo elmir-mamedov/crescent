@@ -9,7 +9,7 @@ The maintainer keeps a Windows 11 VM in UTM, with crescent installed by the one-
 
 ## Installing a branch there
 
-1. Build `kb25.zip` with `npm run build:release`, from `app/`.
+1. Build `kb25.zip` with `npm run build:release`, from `app/`. It builds both windows, so it needs the .NET SDK on the Mac (`DOTNET` names a `dotnet` not on `PATH`).
 2. Copy it and `dist/install.ps1` in with `scp`.
 3. Write `0.0.0` into `$env:LOCALAPPDATA\KB25\app\VERSION`, since the installer leaves a copy of the same version alone.
 4. Run `install.ps1` the way `release.yml` does, with `KB25_ZIP` naming the zip: `$env:KB25_ZIP = "<zip>"; Get-Content <install.ps1> -Raw | Invoke-Expression`.
