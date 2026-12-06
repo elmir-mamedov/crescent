@@ -16,16 +16,17 @@ jobs:
     # Windows one here too.
     runs-on: macos-latest
     steps:
-      # Every change reaches main through a pull request that CI passed, so a
-      # release is cut from main: a tag on any other commit stops here. The
-      # compare reads "behind" or "identical" when the tag is in main's history.
-      - name: Tag is on main
+      # What ships reaches the release branch through a pull request that CI
+      # passed, so a release is cut from it: a tag on any other commit, main's
+      # included, stops here. The compare reads "behind" or "identical" when
+      # the tag is in the release branch's history.
+      - name: Tag is on the release branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/release...$GITHUB_SHA" --jq .status)
           if [ "$status" != behind ] && [ "$status" != identical ]; then
-            echo "::error::$GITHUB_REF_NAME is not on main ($status). Merge its pull request, then tag main."
+            echo "::error::$GITHUB_REF_NAME is not on the release branch ($status). Merge its pull request into release, then tag release."
             exit 1
           fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
