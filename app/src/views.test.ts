@@ -3805,13 +3805,57 @@ test("views: the open chat comes back as the last page left it, and the server's
   assert.doesNotMatch(script, /log\.replaceChildren\(\);/);
   // A running turn's replay goes with it, until the stream says it is live.
   assert.match(script, /if \(thread\.running\) return attach\(next\);/);
-  assert.match(script, /if \(event\.type === "live"\) \{\s*if \(!pending\) return;\s*pending = false;[^}]*?setActivity\(next\.activity\);\s*settle\(next\);/);
-  // The activity line is up before the log is scrolled to its end, which it
-  // would otherwise cover by its own height until the server's thread came
-  // (feedback #102).
-  assert.match(script, /if \(thread && thread\.running\) \{\s*setBusy\(true\);\s*setActivity\(thread\.activity\);\s*\}\s*settle\(next\);/);
+  assert.match(script, /if \(event\.type === "live"\) \{\s*if \(!pending\) return;\s*pending = false;[^}]*?setActivity\(next\.activity\);\s*if \(question && stepBlock\) question\.after\(stepBlock\);\s*setSteps\(next\.steps\);\s*settle\(next\);/);
+  // The activity line, and the turn's steps over it, are up before the log
+  // is scrolled to its end, which they would otherwise cover by their own
+  // height until the server's thread came (feedback #102).
+  assert.match(script, /if \(thread && thread\.running\) \{\s*setBusy\(true\);\s*setActivity\(thread\.activity\);\s*setSteps\([^;]*\);\s*\}\s*settle\(next\);/);
   // A thread asked for after another is not drawn over by the first.
   assert.match(script, /if \(ticket !== loads\) return;/);
+});
+
+test("views: a turn's steps open in the log, under its question, and stay with the thread", () => {
+  const html = layout(pageView());
+  // The activity line is a button, idle until the turn has a step (feedback #130).
+  assert.match(
+    html,
+    /<button type="button" class="chat-activity-line" data-chat-steps-toggle aria-expanded="false" disabled>\s*<span class="chat-activity-text" data-chat-activity-text role="status"><\/span>\s*<\/button>/
+  );
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  // A block in the log: a row saying how long the turn worked, counting up
+  // from its question while it runs, and the list, with no count of them.
+  assert.match(script, /const head = el\("button", "chat-steps-head", label\);/);
+  assert.match(script, /const workedFor = \(took\) => \(typeof took === "number" \? "Worked for " \+ duration\(took\) : "Steps"\);/);
+  assert.match(script, /stepBlock\.firstChild\.textContent = "Working for " \+ duration\(Date\.now\(\) - turnStart\);/);
+  assert.match(script, /turnStart = Date\.parse\(event\.message\.at\) \|\| Date\.now\(\);/);
+  assert.match(script, /ticker = on \? setInterval\(tick, 1000\) : null;/);
+  const durationSource = script.match(/function duration\(ms\) \{[\s\S]*?\n  \}/)?.[0] ?? "";
+  const duration = new Function(`${durationSource}\nreturn duration;`)() as (ms: number) => string;
+  assert.deepEqual(
+    [0, 999, 42_400, 60_000, 65_000, 3_600_000, 3_720_000].map(duration),
+    ["0s", "0s", "42s", "1m", "1m 5s", "1h", "1h 2m"]
+  );
+  assert.doesNotMatch(script, /" steps"/);
+  // The running turn's goes under its question and over its reply; out of
+  // sight while a loaded thread catches up, it stays where it was.
+  assert.match(script, /question = into\.node\.lastChild;\s*turnStart = [^\n]*\n\s*\/\/[^\n]*\n\s*if \(!stepBlock\) stepBlock = stepsBlock\(false, ""\);\s*if \(!pending\) question\.after\(stepBlock\);/);
+  assert.match(script, /setActivity\(next\.activity\);\s*if \(question && stepBlock\) question\.after\(stepBlock\);\s*setSteps\(next\.steps\);/);
+  assert.match(script, /next\.node\.append\(\(stepBlock = stepsBlock\(false, ""\)\)\);\s*\}\s*if \(thread\.streaming\)/);
+  // Each step event replaces the step at its place in the turn.
+  assert.match(script, /\} else if \(event\.type === "step"\) \{\s*step\(event\);/);
+  assert.match(script, /if \(pending\) next\.steps\[event\.n\] = \{ state: event\.state, text: event\.text \};\s*else setStep\(event\);/);
+  // When the turn ends, its block stays where it is, as the thread's steps
+  // message, which a thread drawn later draws in its place.
+  assert.match(script, /event\.message\.role === "steps" && stepBlock && question\) \{[^}]*into\.messages\.push\(event\.message\);\s*fillBlock\(stepBlock, event\.message\.steps \|\| \[\]\);\s*stepBlock\.firstChild\.textContent = workedFor\(event\.message\.took\);/);
+  assert.match(script, /\} else if \(message\.role === "steps"\) \{\s*const block = stepsBlock\(stepsOpen\(\), workedFor\(message\.took\)\);\s*fillBlock\(block, message\.steps \|\| \[\]\);\s*node\.append\(block\);/);
+  // Steps are open while the window says so, from page to page and turn to
+  // turn; a past turn's row opens or closes that turn's alone.
+  assert.match(script, /const stepsOpen = \(\) => session\.get\("steps"\) === "1";/);
+  assert.match(script, /session\.set\("steps", open \? "1" : null\);/);
+  assert.match(script, /if \(block === stepBlock\) return toggleSteps\(\);\s*openBlock\(block, list\.hidden\);/);
+  assert.match(script, /activity: activityLine\.textContent,\s*steps,/);
+  // A turn that left no steps message takes its steps with its line.
+  assert.match(script, /setActivity\(""\);\s*setSteps\(\[\]\);[^}]*if \(stepBlock\) stepBlock\.remove\(\);\s*stepBlock = null;/);
 });
 
 test("views: the page the chat is told about is escaped into its attribute", () => {
