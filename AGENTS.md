@@ -20,6 +20,8 @@ crescent is a lean Markdown knowledge-base viewer. The app and its package files
 - `mcp.ts` is the MCP server. `read-me.ts` is the guide its `read_me` tool returns, and `math-normalize.ts` puts the math of the pages it writes into one form.
 - The chat drawer runs the person's own Claude Code or Codex: `chat.ts`, `chat-store.ts`, and the engines in `agent-cli.ts`, `claude-cli.ts` and `codex-cli.ts`.
 - `telemetry.ts` is the opt-in anonymous usage report, and `feedback.ts` sends reports to the developer. `update.ts` and `update-messages.ts` are the in-app updates.
+- `guide.ts` and `server/guide.ts` show the getting-started guide, the pages in `app/guide/`, read-only at `/_guide`, where Help links. It ships with the release and is never copied into a knowledge base. When a change to crescent makes the guide wrong, update the guide in the same change.
+- `onboarding.ts` and `views/onboarding.ts` are onboarding: short walks around a page, in parts of at most four stops. The first part starts on the example space at first launch, and the rest wait on the Onboarding checklist.
 
 Outside `app/src/` are:
 
@@ -43,6 +45,7 @@ In a checkout, `kb/` is the sample KB the dev server opens: two spaces on quantu
 - Keep no real pages there.
 - The server refuses the KB an installed crescent on the same computer uses (`KB25_DEV_REAL_KB=1` overrides that), and `dev:reset` deletes only a KB it made itself.
 - To change the sample, edit `app/dev/seed/`. `src/dev-kb.test.ts` checks that every link, section anchor, image, label and note in it resolves.
+- What people get is another space: `app/examples/quantum-field-theory/`, the example space crescent copies into a knowledge base that has no spaces the first time it opens it (`src/example-space.ts`), and which a release ships. `src/example-space.test.ts` checks its links, anchors, files, labels, notes and math the same way.
 
 ## Security & configuration
 

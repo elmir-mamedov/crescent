@@ -12,8 +12,11 @@ import Fastify from "fastify";
 import { describeOs } from "@elmir-mamedov/feedback/node";
 import { Content, flatten } from "./content.js";
 import { ChangeFeed } from "./changes.js";
+import { examplesRoot, offerExampleSpace } from "./example-space.js";
 import { makeGit } from "./git.js";
+import { guideRoot } from "./guide.js";
 import { makeKbWrites } from "./kb-writes.js";
+import { makeOnboarding } from "./onboarding.js";
 import { makeSeenPages } from "./seen.js";
 import { isLoopbackHost } from "./loopback.js";
 import { envFlag, envNumber, syncFromEnv } from "./sync.js";
@@ -38,6 +41,8 @@ import { registerDesktopRoutes } from "./server/desktop.js";
 import { registerErrorLog } from "./server/error-log.js";
 import { registerFeedbackRoutes } from "./server/feedback.js";
 import { registerGalleryRoutes } from "./server/gallery.js";
+import { registerGuideRoutes } from "./server/guide.js";
+import { registerOnboardingRoutes } from "./server/onboarding.js";
 import { registerPagePolicy } from "./server/page-policy.js";
 import { registerFormParser } from "./server/http.js";
 import { registerLabelRoutes } from "./server/labels.js";
@@ -132,6 +137,24 @@ const seen = makeSeenPages(KB_DIR, async () =>
 // debounced push; failures never reach the request that triggered them.
 const sync = syncFromEnv(KB_DIR, logs("sync"));
 const kbGit = makeGit(KB_DIR, sync ? (repoRoot) => sync.notifyCommit(repoRoot) : undefined);
+// A knowledge base with no spaces, opened for the first time, gets the
+// example space (example-space.ts), and onboarding begins on it: its first
+// part starts with the first page (server/onboarding.ts), and the checklist
+// keeps the rest. A failure here leaves the person an empty knowledge base,
+// which is where they would have started anyway; Help has the guide.
+const onboarding = makeOnboarding(KB_DIR);
+let exampleAdded = false;
+try {
+  exampleAdded = (await offerExampleSpace(KB_DIR, examplesRoot(path.join(__dirname, "..")), kbGit)) !== null;
+  if (exampleAdded) console.error("Added the Quantum Field Theory example space.");
+} catch (err) {
+  console.error(`Could not add the example space: ${err instanceof Error ? err.message : String(err)}`);
+}
+if (exampleAdded) {
+  await onboarding.begin().catch((err) => {
+    console.error(`Could not begin onboarding: ${err instanceof Error ? err.message : String(err)}`);
+  });
+}
 // Every write this server makes ends in one of these commits, with the paths it
 // wrote. The page that made the write already shows it, so the change feed
 // leaves those paths out rather than reload that page over what it has open.
@@ -251,6 +274,8 @@ registerAuth(app, {
 });
 await registerStaticRoutes(app, { kbDir: KB_DIR, content, appDir: path.join(__dirname, "..") });
 registerWidgetRoutes(app, ctx);
+registerGuideRoutes(app, { guideDir: guideRoot(path.join(__dirname, "..")) });
+registerOnboardingRoutes(app, { onboarding, startFirstPart: exampleAdded });
 registerSpaceRoutes(app, ctx);
 registerPageRoutes(app, ctx);
 registerSiteExportRoutes(app, ctx, path.join(__dirname, ".."));
