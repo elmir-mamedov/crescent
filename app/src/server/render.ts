@@ -98,9 +98,15 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     }
   }
 
+  /**
+   * A page, or the folder listing, a slug names. `visit` is for a page the
+   * person opened, rather than one drawn again after a change made on it: it
+   * gets the script that counts it as visited, unless it is a space's home
+   * page, or has no id to count it by.
+   */
   async function renderPage(
     slug: string,
-    options: { notice?: ViewNotice } = {}
+    options: { notice?: ViewNotice; visit?: boolean } = {}
   ): Promise<{ status: number; html: string }> {
     const [spaces, titles, ids, page] = await Promise.all([
       content.spaces(),
@@ -192,6 +198,7 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       underArchived,
       notice: options.notice,
       username: username,
+      visit: options.visit === true && page.slug !== spaceKey && Boolean(page.data.id),
     });
     return { status: 200, html };
   }

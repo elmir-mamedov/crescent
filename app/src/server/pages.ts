@@ -401,7 +401,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
   // Any page by slug (supports nested paths).
   app.get("/*", async (req, reply) => {
     const slug = (req.params as { "*": string })["*"] ?? "";
-    const { status, html } = await renderPage(slug);
+    const { status, html } = await renderPage(slug, { visit: true });
     return reply.code(status).type("text/html").send(html);
   });
 }

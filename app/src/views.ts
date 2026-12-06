@@ -6,7 +6,7 @@
  */
 
 export { configureViews } from "./views/config.js";
-export { archiveHref, escapeHtml, galleryHref, labelsHref } from "./views/html.js";
+export { archiveHref, escapeHtml, galleryHref, labelsHref, visitsHref } from "./views/html.js";
 export {
   archiveLayout,
   folderLayout,
@@ -24,12 +24,14 @@ export {
   dashboardLayout,
   dashboardsLayout,
   labelsDashboardLayout,
+  visitsDashboardLayout,
   type AllSpacesDashboardsView,
   type DashboardCard,
   type DashboardView,
   type DashboardsView,
   type LabelResult,
   type LabelsDashboardView,
+  type VisitsDashboardView,
 } from "./views/dashboards.js";
 export { galleryLayout, type GalleryView } from "./views/gallery.js";
 export { spacesLayout, type SpacesView } from "./views/spaces.js";

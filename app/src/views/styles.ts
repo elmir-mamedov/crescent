@@ -1324,6 +1324,22 @@ html.has-find.has-tabs .toc{padding-top:58px}
 .dash-scope a:hover{background:var(--surface-hover-2); color:var(--fg); text-decoration:none}
 .dash-scope a[aria-current]{background:var(--surface-hover); color:var(--fg); font-weight:600}
 .dash-scope a:focus-visible{outline:2px solid var(--focus-ring-soft); outline-offset:1px}
+/* Visits: the most and the least visited side by side where there is room,
+   each page with its numbers at the right. */
+.visit-lists{display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:20px 24px}
+.visit-list{min-width:0}
+.visit-list h2{margin:0 0 10px; font-size:16px; border:none; padding:0}
+.visit-rows{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px}
+.visit-row{
+  display:flex; align-items:flex-start; justify-content:space-between; gap:12px;
+  padding:9px 14px; border:1px solid var(--line); border-radius:6px; background:var(--surface);
+}
+.visit-page{display:flex; flex-direction:column; gap:2px; min-width:0}
+.visit-title{font-size:15px; font-weight:600; overflow-wrap:anywhere}
+.visit-row .task-crumb{margin:0}
+.visit-numbers{display:flex; flex-direction:column; align-items:flex-end; gap:1px; flex:0 0 auto; text-align:right}
+.visit-days{font-size:14px; font-weight:600; color:var(--fg); font-variant-numeric:tabular-nums}
+.visit-last{font-size:12px; color:var(--muted)}
 /* The hub for every space: a row per space, its numbers lined up in columns.
    A window too narrow for them scrolls the table, not the page. The hub is
    drawn in .prose, whose tables box every cell; this one rules its rows. */

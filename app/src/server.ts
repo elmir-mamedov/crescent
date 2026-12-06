@@ -15,6 +15,7 @@ import { ChangeFeed } from "./changes.js";
 import { makeGit } from "./git.js";
 import { makeKbWrites } from "./kb-writes.js";
 import { makeSeenPages } from "./seen.js";
+import { makeVisits } from "./visits.js";
 import { isLoopbackHost } from "./loopback.js";
 import { envFlag, envNumber, syncFromEnv } from "./sync.js";
 import { loadEnvFile } from "./env-file.js";
@@ -51,6 +52,7 @@ import { registerSiteExportRoutes } from "./server/site-export.js";
 import { registerSpaceRoutes } from "./server/spaces.js";
 import { registerStaticRoutes } from "./server/static.js";
 import { registerUnreadRoutes } from "./server/unread.js";
+import { registerVisitRoutes } from "./server/visits.js";
 import { registerTelemetryRoutes } from "./server/telemetry.js";
 import { registerUpdateRoutes } from "./server/update.js";
 import { registerWidgetRoutes } from "./server/widgets.js";
@@ -235,7 +237,16 @@ function requireEnv(name: string): string {
 // instance, whenever it was added, but a scoped plugin (the gallery's and
 // feedback's uploads) keeps only the hooks added before it: the error log and
 // sign-in go first.
-const site: Site = { siteTitle: SITE_TITLE, username: AUTH_USERNAME, content, git, writes, seen, pageCounter };
+const site: Site = {
+  siteTitle: SITE_TITLE,
+  username: AUTH_USERNAME,
+  content,
+  git,
+  writes,
+  seen,
+  pageCounter,
+  visits: makeVisits(KB_DIR),
+};
 const ctx: ServerContext = { ...site, render: makeRender(site) };
 
 registerErrorLog(app, logs("http"));
@@ -261,6 +272,7 @@ registerLabelRoutes(app, ctx);
 registerUnreadRoutes(app, ctx);
 registerSearchRoutes(app, ctx);
 registerDashboardRoutes(app, ctx);
+registerVisitRoutes(app, ctx);
 await registerGalleryRoutes(app, ctx);
 registerUpdateRoutes(app, { siteTitle: SITE_TITLE, updater });
 await registerFeedbackRoutes(app, feedback);
