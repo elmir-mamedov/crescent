@@ -1701,15 +1701,17 @@ export function flatten(nodes: PageNode[]): PageNode[] {
 }
 
 /**
- * How many pages a navigation tree holds: every node with text of its own, a
- * page with sub-pages under it included. A folder (`type: folder`) and a
- * directory without a readable index.md only hold pages, so they are not
- * counted, and nothing is counted twice.
+ * Whether a node is a page: it has text of its own, a page with sub-pages
+ * under it included. A folder (`type: folder`) and a directory without a
+ * readable index.md only hold pages.
  */
+export function isPageNode(node: PageNode): boolean {
+  return !node.isSection || (!node.isFolder && path.basename(node.fsPath) === "index.md");
+}
+
+/** How many pages a navigation tree holds (isPageNode), none counted twice. */
 export function countPages(nodes: PageNode[]): number {
-  return flatten(nodes).filter(
-    (node) => !node.isSection || (!node.isFolder && path.basename(node.fsPath) === "index.md")
-  ).length;
+  return flatten(nodes).filter(isPageNode).length;
 }
 
 /**
