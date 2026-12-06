@@ -20,5 +20,8 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Claude Code local config (settings, local skills) — machine-specific
-.claude/
+# Claude Code local config (settings) — machine-specific. The repository's
+# own skills are in .agents/skills, where Codex reads them, and .claude/skills
+# links there for Claude Code.
+.claude/*
+!.claude/skills
