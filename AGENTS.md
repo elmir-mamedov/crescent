@@ -1,93 +1,48 @@
 # Repository Guidelines
 
-## Project Structure & Module Organization
+This file holds what every task in this repository needs. The rest sits beside what it is about, and this file says where:
 
-crescent is a lean Markdown knowledge-base viewer. The app and its package files are in `app/`, its code in `app/src/`, one module per responsibility. Each module's header comment says what it owns and the rules for changing it: read it before changing the module.
+- **Skills** in `.agents/skills/`: the procedures an agent follows only some of the time. They are `ship-change` (finishing a change), `release`, `windows-vm` (trying a change on Windows) and `contributor-pr` (a pull request from a fork). Codex reads them there, and `.claude/skills` links there for Claude Code.
+- **Folder guides:** `app/installer/AGENTS.md` and `app/shell/AGENTS.md`. Read the one for a folder before changing anything in it. Claude Code loads it on its own when it touches the folder, through the `CLAUDE.md` beside it; Codex does not.
+- **Module headers:** the comment at the top of a module says what it owns and the rules for changing it. Read it before changing the module.
+- **`docs/`:** reference that no one folder owns, such as `docs/naming.md`.
 
-- `server.ts` reads the configuration and starts the server. The routes live under `server/`, one module per feature; what several of them draw is in `server/render.ts`, and what they read from a request in `server/http.ts`.
+## Project structure
+
+crescent is a lean Markdown knowledge-base viewer. The app and its package files are in `app/`, and its code is in `app/src/`, one module per responsibility:
+
+- `server.ts` reads the configuration and starts the server. The routes live under `server/`, one module per feature. What several of them draw is in `server/render.ts`, and what they read from a request is in `server/http.ts`.
 - `content.ts` reads the KB tree, `frontmatter.ts` parses page metadata, and `markdown.ts` renders Markdown.
 - `views.ts` re-exports the views from `views/`, one module per feature, each with its markup and the browser script that drives it. The stylesheet is `views/styles.ts`.
 - `kb-writes.ts` makes every write to the KB together with the git commit that records it, for the web server and the MCP server alike.
 - `mcp.ts` is the MCP server. `read-me.ts` is the guide its `read_me` tool returns, and `math-normalize.ts` puts the math of the pages it writes into one form.
 - The chat drawer runs the person's own Claude Code or Codex: `chat.ts`, `chat-store.ts`, and the engines in `agent-cli.ts`, `claude-cli.ts` and `codex-cli.ts`.
-- `telemetry.ts` is the opt-in anonymous usage report, `feedback.ts` sends reports to the developer, and `update.ts` and `update-messages.ts` are the in-app updates.
+- `telemetry.ts` is the opt-in anonymous usage report, and `feedback.ts` sends reports to the developer. `update.ts` and `update-messages.ts` are the in-app updates.
 
-Outside `app/src/`: `app/installer/` and `app/shell/` (the installer and the native window, each with an `AGENTS.md`), `app/scripts/` (the release build and the dev app), `app/dev/seed/` (the sample KB), `app/licenses/`, `.github/workflows/`, and `relay/`, the old feedback Worker, which nothing new builds on.
+Outside `app/src/` are:
 
-The app is written crescent, in lowercase, even where a sentence, a heading or a menu starts with it. KB25, its name through 0.12.0, stays its internal name: only what people see says crescent, and everything else (environment variables, install folders, `kb25.zip`, the executable and bundle id, `.kb25/`, storage keys, ids) keeps `kb25`, because installed copies and stored data depend on it. Read `docs/naming.md` before renaming anything.
+- `app/installer/` and `app/shell/`: the installer and the native window;
+- `app/scripts/`: the release build and the dev app;
+- `app/dev/seed/`: the sample KB;
+- `app/licenses/` and `.github/workflows/`;
+- `relay/`: the old feedback Worker, which nothing new builds on.
 
-In a checkout, `kb/` holds the sample KB the dev server opens: two spaces on quantum mechanics, copied from `app/dev/seed/`, which `npm run dev` makes on its first run and `npm run dev:reset` makes again from scratch. Keep no real pages there. The server refuses the KB an installed crescent on the same computer uses (`KB25_DEV_REAL_KB=1` overrides that), and `dev:reset` deletes only a KB it made itself. To change what the sample shows, edit `app/dev/seed/`; `src/dev-kb.test.ts` checks that every link, section anchor, image, label and note in it resolves. Each top-level folder under `kb/` is a **space** and its own git repo (`kb/<space>/.git`); `kb/` itself is not versioned. Folders are navigation sections, `index.md` files are section landing pages, and leaf pages use lowercase hyphenated filenames such as `kb/engineering/runbooks/deploy.md`. Assets belong under each space's own `kb/<space>/_assets/` and are referenced with the portable relative form `_assets/file.png` (rewritten to `/<space>/_assets/file.png` at render time). Root files such as `first-step.md` and `knowledge-base-plan.md` are planning/spec notes.
+The app is written crescent, in lowercase, even where a sentence, a heading or a menu starts with it. KB25, its name through 0.12.0, stays its internal name: only what people see says crescent. Everything else keeps `kb25`, because installed copies and stored data depend on it: environment variables, install folders, `kb25.zip`, the executable and bundle id, `.kb25/`, storage keys and ids. Read `docs/naming.md` before renaming anything.
 
-## Build, Test, and Development Commands
+### The knowledge base
 
-Run commands from `app/`:
+- Each top-level folder of a KB is a **space** and its own git repo. The KB's folder itself is not versioned.
+- Folders are navigation sections, and `index.md` files are their landing pages.
+- Pages use lowercase hyphenated filenames, since paths become URLs (`engineering/runbooks/deploy.md`). A page's display title and tags go in its YAML frontmatter, never in its filename.
+- Assets go in the space's own `_assets/` and are referenced as `_assets/file.png`, which renders as `/<space>/_assets/file.png`.
 
-- `npm install` installs runtime and TypeScript tooling.
-- `npm run dev` starts the viewer with `tsx watch` at `http://localhost:4000`, on the sample KB in `kb/` (made first if it is missing).
-- `npm run dev:reset` replaces `kb/` with a fresh copy of the sample KB, after a test that changed it.
-- `npm start` runs the server once without watch mode.
-- `npm run app:install` installs `~/Applications/crescent dev.app` (macOS), a Spotlight-launchable app that starts this checkout's server if needed and opens crescent's own window (see Installer & Releases). Its own name and bundle id (`local.kb25.viewer.dev`) keep it apart from an installed `crescent.app`.
-- `npm run typecheck` runs `tsc --noEmit`; use this as the primary verification step.
-- `npm run build:shell` builds KB25's native windows into `shell/build/` (see `app/shell/AGENTS.md`).
-- `npm run build:release` builds `dist/kb25.zip`, what the one-line installer downloads; it builds both windows, so it runs on macOS with the .NET SDK (`DOTNET` names a `dotnet` not on `PATH`).
+In a checkout, `kb/` is the sample KB the dev server opens: two spaces on quantum mechanics, copied from `app/dev/seed/` by `npm run dev` on its first run and by `npm run dev:reset`.
 
-There is no build step for development; TypeScript runs directly through `tsx`. Only a release bundles: `build:release` turns `src/server.ts` and `src/mcp.ts` into single files under `server/` in `kb25.zip`.
+- Keep no real pages there.
+- The server refuses the KB an installed crescent on the same computer uses (`KB25_DEV_REAL_KB=1` overrides that), and `dev:reset` deletes only a KB it made itself.
+- To change the sample, edit `app/dev/seed/`. `src/dev-kb.test.ts` checks that every link, section anchor, image, label and note in it resolves.
 
-## Installer & Releases
-
-The installer (`app/installer/`) and crescent's native window (`app/shell/`) each have an `AGENTS.md` with the rules for changing them: read the one for a folder before changing anything in it. Claude Code loads it on its own when it touches the folder, through the `CLAUDE.md` beside it; Codex does not.
-
-Two branches carry crescent: `main`, where every change is merged, and `release`, which holds what has shipped and is where every release is cut. `main` always says, in `version` in `app/package.json`, the version it will ship as. Releases are cut only when the maintainer asks, with the `release` skill (`.agents/skills/release/`), which also covers patch releases and what the release workflow does. When people must do something after updating to a version (restart the Claude app or Claude Code to load a changed MCP server, say), the change that makes it necessary adds a message in `app/src/update-messages.ts`, whose header says how. CI runs typecheck and tests on Linux, macOS and Windows for every pull request into `main` or `release`, and both require those checks to pass before a pull request merges.
-
-## Coding Style & Naming Conventions
-
-Use TypeScript ES modules, strict types, semicolons, double quotes, and two-space indentation to match the existing code. Keep modules small and focused. Prefer Node standard-library APIs and existing local helpers before adding dependencies.
-
-For content, use lowercase hyphenated Markdown filenames because paths become URLs. Put display titles and optional tags in YAML frontmatter; do not encode human-readable titles in filenames.
-
-## Testing Guidelines
-
-Tests use Node's built-in runner (`node:test`) executed through `tsx`; run them with `npm test` from `app/`. Test files live next to the code they cover as `src/*.test.ts`, and shared setup (throwaway KB dirs, git identity) is in `src/test-helpers.ts`. A file's tests are grouped by what they cover: put a new one after the tests of the same code, or of the code nearest it, rather than at the end of the file, where two changes that share nothing else still conflict because both appended there. No extra dependencies are required. Before submitting code, run `npm run typecheck` and `npm test`. A change is tried by hand on the sample KB, in KB25's native window first, because that is where people use it: start `npm run dev`, then open crescent dev (installed once with `npm run app:install`), whose window uses that server, so it runs your latest edits. Opened without `npm run dev`, crescent dev starts a server of its own that does not watch, and only picks up a change once the power button has stopped it. Each worktree (see Commit & Pull Request Guidelines) runs a dev server of its own, on a sample KB of its own, since `kb/` is made per checkout. crescent dev, though, opens whatever answers on port 4000, and with nothing there starts the server of the checkout it was installed from, so hand tests go one at a time: the session whose change is being tried runs its dev server on 4000, stopping any other there first, and the others leave 4000 alone and start theirs on another port when they need one (`PORT=4001 npm run dev`). An agent may run a dev server while it works, to see its change running, and stops it once it has seen what it needed, before it reports back: a server left running keeps its port taken after the work that needed it is over. The one it starts for the maintainer to try the change (the `ship-change` skill) runs until they are satisfied. Try the change itself and what it touches. A browser at `http://localhost:4000` is the fallback, for where there is no dev window: `app:install` is macOS-only, so on Windows and Linux the browser is the hand test. A change to how crescent runs on Windows (`app/shell/windows/`, `install.ps1`, what the installer and the launcher do there) is tried on Windows as well, in the maintainer's Windows VM, with the `windows-vm` skill; offer that to the maintainer rather than deciding it.
-
-## Commit & Pull Request Guidelines
-
-Work on a branch, never on `main` or `release`. Start each piece of work on a branch named `<type>/<short-name>` (`feat/inline-notes`, `fix/sidebar-scroll`) cut from an up-to-date `main`, and if you find yourself on `main` or `release` with changes, carry them to a worktree of their own (below) before committing: `git stash push -- <paths>` where they are, then `git stash pop` in the new worktree, which shares the stash. Both are protected on GitHub: they take no direct pushes, force-pushes or deletion, only pull requests whose CI passed on Linux, macOS and Windows, and `main` takes them only rebased.
-
-Several agent sessions often work in this repository at once, and a checkout has one of everything: one checked-out branch, one index, one set of files. A session that switches branches in a shared checkout silently moves every other session along with it, whose commits, amends and test runs then land on whatever is checked out. So each piece of work gets a git worktree of its own: a second working copy, with its own branch, index and files, sharing the one repository. The main checkout stays on `main`, and no agent switches branches, edits or commits in it. Make the worktree from there, and work only in it:
-
-```sh
-git fetch origin
-git worktree add --no-track -b fix/sidebar-scroll ../Flux-worktrees/sidebar-scroll origin/main
-ln -s "$PWD/app/.env" ../Flux-worktrees/sidebar-scroll/app/.env
-cd ../Flux-worktrees/sidebar-scroll/app && npm install
-```
-
-`--no-track` keeps `main` from becoming the new branch's upstream, where a bare `git push` would aim. The link gives the worktree's dev server the main checkout's sign-in. Its own `npm install` keeps a dependency the branch changes out of every other worktree, which linking another checkout's `node_modules` would not. Git refuses to check out one branch in two worktrees, so two sessions cannot land on the same one. Once the pull request is merged, the worktree and its branch go (the `ship-change` skill).
-
-Changes reach `main` through pull requests, and reach `release` only when the maintainer releases them (see Installer & Releases). Nothing is committed or pushed onto `main` itself: every change, a version bump included, reaches it through a pull request, which the agent that made the change merges itself once CI has passed. The maintainer then tries every change on `main` since the last release by hand together, usually on a weekend, following the comments on its issues labeled `validation`, and only then merges what they tried into `release` and cuts the release from there; do not open that pull request, merge into `release` or tag a release unless asked.
-
-When a change is finished and committed, with `npm run typecheck` and `npm test` passing, ask the maintainer one question: open crescent dev on this branch for them to try, or open the pull request and merge it into `main` now? (For a change with nothing to try, such as docs or tests alone, ask only about the pull request.) Then follow the `ship-change` skill (`.agents/skills/ship-change/`): the hand test, catching up with `main`, the pull request and its merge, the issues to mark for validation, and removing the worktree.
-
-A pull request from a fork is one its author cannot merge, so it stays open while other changes land on `main`, and one of them that touched the same lines leaves it conflicting. Contributing that way, cut your branch from `main`, rebase onto it again right before you push, and whenever the pull request shows a conflict later, rebase once more and push with `--force-with-lease`. The maintainer's agents handle a contributor's pull request with the `contributor-pr` skill: reading it before anything of it runs, rebasing it when it conflicts, and checking after each merge into `main` whether one was left conflicting.
-
-Commit as you work. Every significant change — a feature, a fix, a refactor, a docs or content update — lands on the branch as its own commit once `npm run typecheck` and `npm test` pass. Do not leave finished work sitting uncommitted for someone else to stage, and do not roll unrelated changes into one commit. Stage deliberately with explicit paths (`git add app/src/views.ts`), not `git add -A`, so the diff matches the message. Committing is expected; pushing is not — push the branch, and open and merge its pull request, only when the maintainer says so, which the question that ends each change (above) asks.
-
-Pull requests merge with **Rebase and merge**, so each commit lands on `main`, and from there on `release`, as written (the release's merge commit, the one exception, carries them there unchanged): keep every commit on the branch one finished, passing change, and squash fixups into the commit they fix before the merge.
-
-Write messages as [Conventional Commits](https://www.conventionalcommits.org): `<type>(<scope>): <description>`. Commits made before this convention was adopted do not follow it; leave them alone and apply it going forward.
-
-- **Type:** one of `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `chore`, `build`, `ci`, `revert`. Pick by what the change does to the product, not by which files it touches — a fix that only edits a test is still `test` if the behaviour did not change.
-- **Scope:** optional but preferred, and it names the module or area rather than a path: `server`, `content`, `markdown`, `frontmatter`, `views`, `mcp`, `kb`.
-- **Description:** imperative mood, lowercase, no trailing period, and keep the whole subject line under 72 characters. `feat(markdown): add =WxH image size syntax`, not `feat(markdown): Added =WxH image size syntax.`
-- **Body:** separated from the subject by a blank line and wrapped at 72 characters. Say why the change was needed and what it does about it; the diff already shows how. Omit the body only when the subject genuinely says everything.
-- **Breaking changes:** mark them with `!` before the colon (`feat(mcp)!: rename the token parameter`) and describe the break in a `BREAKING CHANGE:` footer.
-- **Trailers:** none otherwise. Never add `Co-Authored-By`, `Generated with`, or any other attribution or tooling footer.
-
-For knowledge-base auto-commits, `kb/README.md` documents the pattern `Update engineering/runbooks/deploy.md via web`.
-
-An issue the maintainer files, or an agent files for them, goes in `elmir-mamedov/kb25-feedback` (`gh issue create -R elmir-mamedov/kb25-feedback`), never in this repository: a bug found while working, a follow-up a review turns up, anything the maintainer asks to have written up. That private repository already holds the reports people send from crescent, so the work to be done is in one list, and out of this public one. Give it one of that repository's labels (`bug`, `idea`, `question`, `tech-debt`), and link it from a pull request here as `elmir-mamedov/kb25-feedback#<number>`. This repository's issues are the ones others open here, and those filed before this rule; work on them as on any other.
-
-## Security & Configuration Tips
+## Security & configuration
 
 Configuration is via environment variables: `KB_DIR`, `PORT`, `HOST`, `SITE_TITLE`, the required `AUTH_USERNAME` / `AUTH_PASSWORD` / `AUTH_SESSION_SECRET` (or `AUTH_DISABLED=1` instead, which the server refuses unless `HOST` is loopback), the optional `TRUST_PROXY`, `KB25_CLAUDE_PATH` and `KB25_CODEX_PATH` (the `claude` and `codex` the chat runs, when they are not where the viewer looks), and `KB25_DESKTOP=1`, which the launchers set (KB25.app, the Start-menu shortcut): a server started with no terminal takes `POST /_quit` (KB25's window sends `?when=idle` when it closes, which waits for a running chat turn; without it, it is the power button, which also closes the window through `GET /_window`, the stream the window listens on); it applies only on a loopback `HOST`. The default `HOST=localhost` binds loopback only, so the viewer is reachable from this machine and nowhere else; keep it there. Sign-in is one static credential pair behind a failed-attempt cooldown, so a wider bind publishes a guessable form, in cleartext unless something in front of it terminates TLS. With sign-in off there is no session to protect a request, so the server instead refuses any `Host` that is not loopback (DNS rebinding) and any write whose `Origin` is another site (forged form posts); keep new routes behind that hook. Every reply but a widget's also refuses to be framed, since a click inside a frame passes that check, and a page loads images, sound, video and fonts only from crescent itself (`server/page-policy.ts`); a new view that frames crescent or loads from elsewhere needs a deliberate exception there. Do not commit secrets from `.env`.
 
@@ -99,4 +54,82 @@ So is the code in a pull request from a fork, until it has been read. Trying one
 
 ## Licensing
 
-crescent is licensed under the Apache License 2.0: `LICENSE`, with the copyright in `NOTICE`. Add only dependencies whose licenses let an Apache-2.0 program ship them (MIT, ISC, BSD, Apache-2.0 and the like), never one under the GPL, the AGPL or a source-available license. A release carries `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.txt`, which `build:release` writes with `src/third-party-notices.ts`: the license and notice files of every package esbuild bundles, of those it copies as they are and of what their prebuilt files carry inside them (read from their source maps), and of the NuGet packages `KB25.exe` ships with. `npm test` fails when a shipped package has no license file or is under a license the test does not allow; `app/licenses/` holds what `node_modules` lacks (see its README). A package `build-release.mjs` starts copying as it is goes into `COPIED` in `src/third-party-notices.ts`.
+crescent is licensed under the Apache License 2.0: `LICENSE`, with the copyright in `NOTICE`. Add only dependencies whose licenses let an Apache-2.0 program ship them (MIT, ISC, BSD, Apache-2.0 and the like), never one under the GPL, the AGPL or a source-available license. `npm test` fails when a shipped package has no license file, or is under a license the test does not allow. `src/third-party-notices.ts` says how a release gathers its notices.
+
+## Commands
+
+Run these from `app/`:
+
+- `npm install` installs the dependencies.
+- `npm run dev` starts the viewer with `tsx watch` at `http://localhost:4000`, on the sample KB (`PORT=4001 npm run dev` for another port).
+- `npm run dev:reset` replaces `kb/` with a fresh copy of the sample KB.
+- `npm start` runs the server once, without watching.
+- `npm run typecheck` runs `tsc --noEmit`, the primary check.
+- `npm test` runs the tests.
+- `npm run app:install` installs `~/Applications/crescent dev.app` (macOS). It is crescent's window on whatever answers on port 4000. With nothing there, it starts a server from the checkout it was installed from, which picks up a change only once the power button has stopped it. Its own name and bundle id keep it apart from an installed `crescent.app`.
+- `npm run build:shell` builds the native windows (`app/shell/AGENTS.md`), and `npm run build:release` builds `dist/kb25.zip` (the `release` skill).
+
+TypeScript runs directly through `tsx`, with no build step. Only a release bundles, turning `src/server.ts` and `src/mcp.ts` into single files.
+
+## Code and tests
+
+- Use TypeScript ES modules, strict types, semicolons, double quotes and two-space indentation.
+- Keep modules small and focused. Prefer Node's standard library and existing local helpers to a new dependency.
+- Tests use Node's runner (`node:test`) through `tsx`. They live in `src/*.test.ts`, next to the code they cover, and shared setup (throwaway KBs, git identity) is in `src/test-helpers.ts`.
+- Put a new test after the tests of the same code, or of the code nearest it, not at the end of the file. Two unrelated changes that both append there still conflict.
+
+## Working in this repository
+
+### A worktree for each piece of work
+
+Several agent sessions often work in this repository at once, and a checkout has one of everything: one checked-out branch, one index, one set of files. A session that switches branches in a shared checkout silently moves every other session along with it. Their commits, amends and test runs then land on whatever is checked out.
+
+So each piece of work gets a git worktree of its own, on a branch named `<type>/<short-name>` (`feat/inline-notes`, `fix/sidebar-scroll`) cut from an up-to-date `main`. The main checkout stays on `main`, and no agent switches branches, edits or commits in it. Make the worktree from there, and work only in it:
+
+```sh
+git fetch origin
+git worktree add --no-track -b fix/sidebar-scroll ../Flux-worktrees/sidebar-scroll origin/main
+ln -s "$PWD/app/.env" ../Flux-worktrees/sidebar-scroll/app/.env
+cd ../Flux-worktrees/sidebar-scroll/app && npm install
+```
+
+- `--no-track` keeps `main` from becoming the new branch's upstream, where a bare `git push` would aim.
+- The link gives the worktree's dev server the main checkout's sign-in.
+- Its own `npm install` keeps a dependency the branch changes out of every other worktree.
+
+If you find yourself on `main` or `release` with changes, carry them to a worktree of their own before committing: run `git stash push -- <paths>` where they are, then `git stash pop` in the new worktree, which shares the stash.
+
+### Trying a change by hand
+
+A change is tried by hand on the sample KB, in crescent dev's window first, since a window is where people use crescent. On Windows and Linux, where there is no crescent dev, a browser at `http://localhost:4000` is the hand test. Try the change itself and what it touches.
+
+- crescent dev opens whatever answers on port 4000, so hand tests go one at a time. The session whose change is being tried runs its dev server on 4000, stopping any other there first. Every other session uses another port.
+- Stop a dev server you started once you have seen what you needed, before you report back. The exception is the one the maintainer is trying, which runs until they are satisfied.
+- A change to how crescent runs on Windows is also tried in the maintainer's Windows VM (the `windows-vm` skill). Offer that rather than deciding it.
+
+### Commits
+
+Commit as you work.
+
+- Each significant change (a feature, a fix, a refactor, a docs or content update) is its own commit, once `npm run typecheck` and `npm test` pass.
+- Don't leave finished work uncommitted, and don't roll unrelated changes into one commit.
+- Stage explicit paths (`git add app/src/views.ts`), not `git add -A`, so the diff matches the message.
+- Pull requests merge rebased, so each commit lands on `main` as written. Keep every commit one finished, passing change, and squash fixups into the commit they fix.
+
+Messages are [Conventional Commits](https://www.conventionalcommits.org): `<type>(<scope>): <description>`. Older commits predate the convention; leave them alone.
+
+- **Type:** one of `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `chore`, `build`, `ci`, `revert`. Pick by what the change does to the product, not by which files it touches — a fix that only edits a test is still `test` if the behaviour did not change.
+- **Scope:** optional but preferred, and it names the module or area rather than a path: `server`, `content`, `markdown`, `frontmatter`, `views`, `mcp`, `kb`.
+- **Description:** imperative mood, lowercase, no trailing period, and keep the whole subject line under 72 characters. `feat(markdown): add =WxH image size syntax`, not `feat(markdown): Added =WxH image size syntax.`
+- **Body:** separated from the subject by a blank line and wrapped at 72 characters. Say why the change was needed and what it does about it; the diff already shows how. Omit the body only when the subject genuinely says everything.
+- **Breaking changes:** mark them with `!` before the colon (`feat(mcp)!: rename the token parameter`) and describe the break in a `BREAKING CHANGE:` footer.
+- **Trailers:** none otherwise. Never add `Co-Authored-By`, `Generated with`, or any other attribution or tooling footer.
+
+### Pull requests, releases and issues
+
+- **Ask before anything leaves the computer.** Push nothing, and open or merge no pull request, until the maintainer says so. When a change is finished, ask them one question: open crescent dev on this branch for them to try, or open the pull request and merge it into `main` now? For a change with nothing to try, such as docs or tests alone, ask only about the pull request. Then follow the `ship-change` skill.
+- **Protected branches:** `main` and `release` take no direct pushes, only pull requests whose CI passed on Linux, macOS and Windows. Every change reaches `main` that way, a version bump included, and the agent that made it merges it once CI passes.
+- **Releases:** `release` holds what has shipped, and `version` in `app/package.json` on `main` is the version `main` will ship as. Never open the release pull request, merge into `release` or tag a release unless the maintainer asks; when they do, follow the `release` skill.
+- **Update messages:** when people must do something after updating to a version (restart the Claude app or Claude Code to load a changed MCP server, say), the change that makes it necessary adds a message in `app/src/update-messages.ts`. Its header says how.
+- **Where issues go:** an issue the maintainer files, or an agent files for them, goes in `elmir-mamedov/kb25-feedback`, never in this repository. That covers a bug found while working, a follow-up a review turns up, and anything the maintainer asks to have written up. Give it one of that repository's labels (`bug`, `idea`, `question`, `tech-debt`), and link it from a pull request here as `elmir-mamedov/kb25-feedback#<number>`. This repository's issues are the ones others open here, and those filed before this rule; work on them as on any other.
+- **Forks:** a pull request from a fork is one its author cannot merge, so it can fall behind `main` and conflict. Contributing that way, rebase onto `main` right before you push, and again whenever the pull request shows a conflict, then push with `--force-with-lease`. The maintainer's agents handle a contributor's pull request with the `contributor-pr` skill.

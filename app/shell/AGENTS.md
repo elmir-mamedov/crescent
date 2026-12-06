@@ -33,7 +33,7 @@ Navigation is part of crescent's security (Security, in the root `AGENTS.md`). K
 ## Building and trying
 
 - `npm run build:shell` builds both into `shell/build/`, each where its tools are: the macOS one with `swiftc`, and the Windows one with the .NET SDK, on any system. `--require mac,windows` fails instead of skipping.
-- Both ship in `kb25.zip`. CI builds each on its own system, and the release smoke test opens the installed one.
+- Both ship in `kb25.zip`, so `npm run build:release` runs on macOS with the .NET SDK (`DOTNET` names a `dotnet` not on `PATH`). CI builds each on its own system, and the release smoke test opens the installed one.
 - To try a change in crescent dev, run `npm run app:install` from your worktree, so the dev window is the one you built. Run it again from the main checkout when the worktree goes (the `ship-change` skill).
 - A change to the Windows window is tried in the maintainer's Windows VM too, with the `windows-vm` skill. Offer that to the maintainer rather than deciding it.
 - `KB25`, `KB25.exe` and the `local.kb25.viewer` bundle id keep their names, because the macOS window's storage and position hang on the bundle id (`docs/naming.md`).
