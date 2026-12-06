@@ -12,7 +12,9 @@ import { createHash } from "node:crypto";
  * as short as it could be rather than as long as it needed to be. A tool's
  * result has no such limit, so the guide says what it takes, and is split into
  * modules an agent loads for the work ahead, so that none of it costs a
- * conversation that has no use for it.
+ * conversation that has no use for it. So guidance for agents belongs here,
+ * not in the server's instructions or a tool's description, which mcp.test.ts
+ * holds to those 4,096 characters.
  */
 
 export const READ_ME_MODULES = ["pages", "math", "figures", "notes"] as const;
