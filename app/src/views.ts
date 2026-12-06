@@ -2,7 +2,7 @@
  * The HTML the viewer serves. Each view and the parts it is built from live
  * under views/, one module per feature, each holding its markup together with
  * the browser script that drives it; this module is what the server and the
- * tests import.
+ * tests import. So new view code belongs in one of those, not here.
  */
 
 export { configureViews } from "./views/config.js";

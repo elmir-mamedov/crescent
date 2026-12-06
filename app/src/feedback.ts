@@ -12,6 +12,13 @@ import { logDigest, type LogFiles } from "./log-digest.js";
  * builds, sets those facts as the server knows them, and hands it to the
  * outbox, which sends it to the relay, or keeps it and retries while the
  * relay is out of reach. Nothing leaves without a Send.
+ *
+ * The relay is shared by every app that uses the package (the private
+ * elmir-mamedov/feedback-relay), and files each report as an issue in the
+ * private elmir-mamedov/kb25-feedback. A report's format and limits are the
+ * package's: change them there, release it, and bump its tag in package.json.
+ * relay/ in this repository is the old KB25-only Worker, kept running for
+ * copies of KB25 0.3.0 and earlier, which post to it; nothing new builds on it.
  */
 
 /** The relay every app's feedback goes through (github.com/elmir-mamedov/feedback-relay). */

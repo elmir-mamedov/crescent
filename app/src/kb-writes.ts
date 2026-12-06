@@ -7,7 +7,8 @@
  * happened, is this module's job. The web server and the MCP server both write
  * through it, so the same write commits the same paths under the same subject
  * whichever of them made it. Only the `via` suffix differs: it names who wrote
- * (`web`, `mcp`, `chat`).
+ * (`web`, `mcp`, `chat`). So a new kind of write, and its subject, belongs
+ * here rather than in a route or an MCP tool.
  *
  * A write that fails throws, and nothing was written. A write whose commit fails
  * has still landed on disk, so it resolves with `commitError` set instead: the

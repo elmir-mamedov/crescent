@@ -7,6 +7,13 @@
  * know after updating: the release notes hold the rest. Someone who skipped
  * releases sees the message of each one since their last update, oldest first.
  * Plain text: a line break shows as one, and nothing in it is HTML.
+ *
+ * A message is added in the change that makes it necessary (one that people
+ * must restart the Claude app or Claude Code for, to load a changed MCP
+ * server, say), keyed by the version main will ship as: `version` in
+ * package.json, read after catching up with main. The installer records each
+ * update in <KB25_HOME>/updated.json, and the new version's pages show the
+ * card until it is closed.
  */
 export const UPDATE_MESSAGES: Readonly<Record<string, string>> = {
   "0.21.1":

@@ -26,7 +26,8 @@ import { silentLog, type Log } from "./log.js";
  * versions, the system, and counts of how crescent is used. Never what a page
  * says, the name of a page, space, file or label, a search, or anything that
  * tells this computer or its person apart. Every field has a plain meaning in
- * MEANINGS, which the dialog shows beside the report as it is sent.
+ * MEANINGS, which the dialog shows beside the report as it is sent, so a new
+ * count comes into the report together with its meaning there.
  */
 
 /** Where reports go when KB25_TELEMETRY_URL doesn't say otherwise. */
