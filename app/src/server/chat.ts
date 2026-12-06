@@ -7,9 +7,20 @@ import { createReadStream } from "node:fs";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { assetHeaders } from "../assets.js";
 import type { ChatMessage, IncomingDocument, IncomingImage, MessagePart } from "../chat-store.js";
-import { messageView, readParts, type Chat, type ChatMessageView, type RunEvent, type SendInput } from "../chat.js";
+import {
+  ATTACHMENTS_TOO_BIG,
+  MAX_ATTACHMENT_BYTES,
+  MAX_IMAGES,
+  MAX_VIEW_BYTES,
+  messageView,
+  readParts,
+  type Chat,
+  type ChatMessageView,
+  type RunEvent,
+  type SendInput,
+} from "../chat.js";
 import { flatten } from "../content.js";
-import { GALLERY_BODY_LIMIT, imageType } from "../gallery.js";
+import { imageType } from "../gallery.js";
 import { createRenderer } from "../markdown.js";
 import { galleryHref } from "../views.js";
 import type { ServerContext } from "./context.js";
@@ -28,6 +39,16 @@ function imagePath(id: string, name: string): string {
 function documentPath(id: string, name: string): string {
   return `/_chat/threads/${id}/documents/${encodeURIComponent(name)}`;
 }
+
+/**
+ * The most a message may weigh as it arrives: its attachments at their
+ * heaviest (MAX_ATTACHMENT_BYTES, which chat.send checks), the model's copy
+ * of each image, which the drawer sends only when chat.send would keep it,
+ * and a megabyte for the words and passages, more than chat.send takes. So
+ * whatever the drawer let be attached arrives, to be weighed by chat.send
+ * (feedback #124).
+ */
+const MESSAGE_BODY_LIMIT = MAX_ATTACHMENT_BYTES + MAX_IMAGES * MAX_VIEW_BYTES + 1024 * 1024;
 
 type MessageFields = Omit<SendInput, "images" | "documents" | "parts"> & {
   images: IncomingImage[];
@@ -156,16 +177,16 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: ServerContex
 
   // A message with images is a multipart form, read with the platform's own
   // Response.formData(); as for the gallery's upload, the parser and the
-  // larger body limit are scoped to this route.
+  // larger body limit are scoped to this route. Only attachments make a body
+  // that large, so a body over it gets chat.send's refusal of them.
   await app.register(async (scope) => {
     scope.addContentTypeParser("multipart/form-data", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
     scope.setErrorHandler(async (err, _req, reply) => {
       if (err.code !== "FST_ERR_CTP_BODY_TOO_LARGE") throw err;
-      const limit = Math.round(GALLERY_BODY_LIMIT / (1024 * 1024));
-      return reply.code(413).send({ error: `The attachments are over ${limit} MB together. Attach fewer, or smaller ones.` });
+      return reply.code(413).send({ error: ATTACHMENTS_TOO_BIG });
     });
 
-    scope.post("/_chat/threads/:id/messages", { bodyLimit: GALLERY_BODY_LIMIT }, async (req, reply) => {
+    scope.post("/_chat/threads/:id/messages", { bodyLimit: MESSAGE_BODY_LIMIT }, async (req, reply) => {
       const message = await readMessage(req);
       if (!message) return reply.code(400).send({ error: "Could not read the message. Try again." });
       const sent = await chat.send(chatThreadId(req), message);
