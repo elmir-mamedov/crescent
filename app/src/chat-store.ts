@@ -53,6 +53,16 @@ export interface ChatQuote {
 /** A piece of a message, as the person wrote it: their own words, or a passage from a page. */
 export type MessagePart = { text: string } | { quote: ChatQuote };
 
+/**
+ * One tool call a turn made, as the drawer lists it under the turn's
+ * question: what it did, or that it failed, or that the turn was stopped
+ * while it ran.
+ */
+export interface ChatStep {
+  state: "done" | "failed" | "stopped";
+  text: string;
+}
+
 export type ChatMessage =
   /**
    * `images` names the images attached to it, as {@link ChatStore.saveImages}
@@ -72,6 +82,12 @@ export type ChatMessage =
       parts?: MessagePart[];
     }
   | { role: "assistant"; text: string; at: string }
+  /**
+   * The tool calls of the turn, in the order they started; first of what a
+   * turn leaves. `took` is how long the turn ran, in milliseconds, from its
+   * question to its end.
+   */
+  | { role: "steps"; steps: ChatStep[]; took: number; at: string }
   | { role: "report"; changes: PageChange[]; at: string }
   | { role: "error"; text: string; at: string };
 

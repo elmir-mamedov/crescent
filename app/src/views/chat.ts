@@ -40,7 +40,11 @@ export function chatDrawer(slug: string): string {
   <div class="chat-history" data-chat-history hidden></div>
   <div class="chat-setup" data-chat-setup hidden></div>
   <div class="chat-log" data-chat-log></div>
-  <div class="chat-activity" data-chat-activity role="status" hidden></div>
+  <div class="chat-activity" data-chat-activity hidden>
+    <button type="button" class="chat-activity-line" data-chat-steps-toggle aria-expanded="false" disabled>
+      <span class="chat-activity-text" data-chat-activity-text role="status"></span>
+    </button>
+  </div>
   <div class="chat-drop" data-chat-drop hidden>Drop images or PDFs to attach them</div>
   <form class="chat-form" data-chat-form>
     <div class="chat-composer">
@@ -107,6 +111,8 @@ export const CHAT_SCRIPT = `
   const setup = $("[data-chat-setup]");
   const history = $("[data-chat-history]");
   const activity = $("[data-chat-activity]");
+  const activityLine = $("[data-chat-activity-text]");
+  const stepsToggle = $("[data-chat-steps-toggle]");
   const form = $("[data-chat-form]");
   const input = $("[data-chat-input]");
   const pages = $("[data-chat-pages]");
@@ -128,10 +134,11 @@ export const CHAT_SCRIPT = `
   // The person's choices (the engine, its model and effort, Write to KB) are
   // kept in localStorage, for every window and every launch. The chat itself
   // (the drawer open or closed, the thread open, the message being written
-  // and its passages) is kept in sessionStorage, which this window alone
-  // reads: it outlasts going to another page, and a new launch of crescent
-  // starts with the drawer closed, on a new chat, with the earlier ones in
-  // the history (feedback #120).
+  // and its passages, the turn's steps listed or not) is kept in
+  // sessionStorage, which this window alone reads: it outlasts going to
+  // another page, and a new launch of crescent starts with the drawer
+  // closed, on a new chat, with the earlier ones in the history (feedback
+  // #120).
   const keep = (storage) => ({
     get(key) {
       try { return storage().getItem("kb25.chat." + key); } catch { return null; }
@@ -303,19 +310,124 @@ export const CHAT_SCRIPT = `
     busy = on;
     sendBtn.hidden = on;
     stopBtn.hidden = !on;
+    clearInterval(ticker);
+    ticker = on ? setInterval(tick, 1000) : null;
     if (on) return;
     setActivity("");
+    setSteps([]);
+    // A turn that kept its steps made them a message of the thread (attach);
+    // one that left none takes them with its line.
+    if (stepBlock) stepBlock.remove();
+    stepBlock = null;
     // CHANGES_SCRIPT holds its reload while a turn runs.
     document.dispatchEvent(new Event("kb25:chat-idle"));
   }
 
   function setActivity(text) {
-    activity.textContent = text;
+    activityLine.textContent = text;
     activity.hidden = !text;
   }
 
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const scrollDown = () => { log.scrollTop = log.scrollHeight; };
+
+  // A turn's tool calls, oldest first, in the log under its question and
+  // over its reply (feedback #130): a row saying how long the turn worked,
+  // which opens and closes them, and the list, each step joined to the next.
+  // The running turn's are \`steps\`, each { state, text } at its place in
+  // the turn (the server's step events, chat.ts), in \`stepBlock\`, which
+  // the activity line opens and closes too, and whose row counts the time
+  // up from the turn's question; when the turn ends the block stays, as the
+  // steps message the thread keeps, with the time the turn took. Whether
+  // steps are open is kept for the window, so a list left open stays open
+  // from page to page and turn to turn; a past turn's row opens or closes
+  // that turn's alone.
+  let steps = [];
+  let stepBlock = null;
+  let turnStart = 0;
+  let ticker = null;
+  const stepsOpen = () => session.get("steps") === "1";
+
+  // "42s", "1m 5s", "1h 2m".
+  function duration(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    if (s < 60) return s + "s";
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + "m" + (s % 60 ? " " + (s % 60) + "s" : "");
+    return Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+  }
+
+  // A finished turn's row; one kept before turns were timed says only Steps.
+  const workedFor = (took) => (typeof took === "number" ? "Worked for " + duration(took) : "Steps");
+
+  function tick() {
+    if (stepBlock) stepBlock.firstChild.textContent = "Working for " + duration(Date.now() - turnStart);
+  }
+
+  function stepsBlock(open, label) {
+    const block = el("div", "chat-steps");
+    const head = el("button", "chat-steps-head", label);
+    head.type = "button";
+    const list = el("ol", "chat-steps-list");
+    block.append(head, list);
+    head.addEventListener("click", () => {
+      if (block === stepBlock) return toggleSteps();
+      openBlock(block, list.hidden);
+    });
+    openBlock(block, open);
+    return block;
+  }
+
+  function openBlock(block, open) {
+    block.lastChild.hidden = !open;
+    block.firstChild.setAttribute("aria-expanded", String(open));
+  }
+
+  function fillBlock(block, list) {
+    block.lastChild.replaceChildren(
+      ...list.map((step) => {
+        const item = el("li", "", step.text);
+        item.dataset.state = step.state;
+        return item;
+      })
+    );
+  }
+
+  function setSteps(list) {
+    steps = list;
+    drawSteps();
+  }
+
+  function setStep(step) {
+    steps[step.n] = { state: step.state, text: step.text };
+    drawSteps();
+  }
+
+  function drawSteps() {
+    const stick = nearBottom();
+    const list = steps.filter(Boolean);
+    const open = !!list.length && stepsOpen();
+    if (stepBlock) {
+      fillBlock(stepBlock, list);
+      stepBlock.hidden = !list.length;
+      openBlock(stepBlock, open);
+      tick();
+    }
+    stepsToggle.disabled = !list.length;
+    stepsToggle.setAttribute("aria-expanded", String(open));
+    stepsToggle.title = list.length ? (open ? "Hide the steps" : "Show the steps this turn has taken") : "";
+    if (stick) scrollDown();
+  }
+
+  function toggleSteps() {
+    const open = !stepsOpen();
+    session.set("steps", open ? "1" : null);
+    drawSteps();
+    // Opened, it shows, though the log was being read lower down.
+    if (open && stepBlock && stepBlock.isConnected) stepBlock.scrollIntoView({ block: "nearest" });
+  }
+
+  stepsToggle.addEventListener("click", toggleSteps);
 
   function showEmpty() {
     const empty = el("div", "chat-empty");
@@ -543,6 +655,10 @@ export const CHAT_SCRIPT = `
       const reply = el("div", "chat-msg chat-assistant prose");
       reply.append(...new DOMParser().parseFromString(message.html, "text/html").body.childNodes);
       node.append(reply);
+    } else if (message.role === "steps") {
+      const block = stepsBlock(stepsOpen(), workedFor(message.took));
+      fillBlock(block, message.steps || []);
+      node.append(block);
     } else if (message.role === "report") {
       node.append(reportCard(message.changes));
     } else if (message.role === "error") {
@@ -579,11 +695,21 @@ export const CHAT_SCRIPT = `
     setBusy(true);
     let into = next || pane;
     let pending = !!next;
+    // The turn's question, which its steps go under.
+    let question = null;
     const say = (text) => {
       if (pending) next.activity = text;
       else setActivity(text);
     };
+    const step = (event) => {
+      if (pending) next.steps[event.n] = { state: event.state, text: event.text };
+      else setStep(event);
+    };
     say("Thinking…");
+    // The stream replays every step from the first; out of sight, the list
+    // the last page left stands until it has.
+    if (pending) next.steps = [];
+    else setSteps([]);
     const es = new EventSource("/_chat/threads/" + threadId + "/events");
     source = es;
     let seen = false;
@@ -597,6 +723,8 @@ export const CHAT_SCRIPT = `
         pending = false;
         // The line first, then the log to its end above it (see restoreView).
         setActivity(next.activity);
+        if (question && stepBlock) question.after(stepBlock);
+        setSteps(next.steps);
         settle(next);
         into = pane;
         return;
@@ -616,6 +744,11 @@ export const CHAT_SCRIPT = `
       seen = true;
       if (event.type === "user") {
         renderMessage(event.message, into);
+        question = into.node.lastChild;
+        turnStart = Date.parse(event.message.at) || Date.now();
+        // Out of sight, the block the last page drew stays in view until live.
+        if (!stepBlock) stepBlock = stepsBlock(false, "");
+        if (!pending) question.after(stepBlock);
       } else if (event.type === "text") {
         if (!streaming) {
           streaming = el("div", "chat-msg chat-assistant chat-streaming");
@@ -624,6 +757,16 @@ export const CHAT_SCRIPT = `
         streaming.textContent += event.text;
       } else if (event.type === "activity") {
         say(event.text);
+      } else if (event.type === "step") {
+        step(event);
+      } else if (event.type === "message" && event.message.role === "steps" && stepBlock && question) {
+        // The turn's steps as the thread keeps them: the block stays where it is.
+        into.messages.push(event.message);
+        fillBlock(stepBlock, event.message.steps || []);
+        stepBlock.firstChild.textContent = workedFor(event.message.took);
+        stepBlock.hidden = false;
+        question.after(stepBlock);
+        stepBlock = null;
       } else if (event.type === "message") {
         if (event.message.role === "assistant" && streaming) {
           streaming.remove();
@@ -704,7 +847,8 @@ export const CHAT_SCRIPT = `
             messages: pane.messages,
             streaming: typing ? typing.textContent : "",
             running: busy,
-            activity: activity.textContent,
+            activity: activityLine.textContent,
+            steps,
             // Null at the end of the log, where the next page opens it too.
             scroll: nearBottom() ? null : log.scrollTop,
           }
@@ -735,6 +879,12 @@ export const CHAT_SCRIPT = `
       const next = { thread: threadId, node: document.createDocumentFragment(), messages: [] };
       if (thread) {
         for (const message of thread.messages) renderMessage(message, next);
+        // A running turn's steps, under its question and over its reply.
+        if (thread.running) {
+          const asked = thread.messages[thread.messages.length - 1];
+          turnStart = Date.parse(asked && asked.at) || Date.now();
+          next.node.append((stepBlock = stepsBlock(false, "")));
+        }
         if (thread.streaming) next.node.append(el("div", "chat-msg chat-assistant chat-streaming", thread.streaming));
       }
       // The activity line goes up first: it takes its height from the log, so
@@ -744,6 +894,7 @@ export const CHAT_SCRIPT = `
       if (thread && thread.running) {
         setBusy(true);
         setActivity(thread.activity);
+        setSteps(Array.isArray(thread.steps) ? thread.steps : []);
       }
       settle(next);
       if (thread && typeof thread.scroll === "number") log.scrollTop = thread.scroll;

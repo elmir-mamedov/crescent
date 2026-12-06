@@ -1642,6 +1642,7 @@ body.chat-open .tab-strip{right:400px}
   --chat-sparkle:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9.94 15.5a2 2 0 0 0-1.44-1.44l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z'/%3E%3C/svg%3E");
   --chat-pen:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.85z'/%3E%3C/svg%3E");
   --chat-check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m8.5 12.5 2.5 2.5 4.5-5'/%3E%3C/svg%3E");
+  --chat-cross:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m15 9-6 6M9 9l6 6'/%3E%3C/svg%3E");
   --chat-page:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4M16 13H8M16 17H8M10 9H8'/%3E%3C/svg%3E");
   --chat-folder:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E");
   --chat-space:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z'/%3E%3Cpath d='m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65M22 17.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65'/%3E%3C/svg%3E");
@@ -1707,19 +1708,53 @@ body.chat-open .tab-strip{right:400px}
 .chat-empty-mark{display:grid; place-items:center; width:44px; height:44px; border-radius:14px; background:var(--active-bg)}
 .chat-empty-mark::before{content:""; width:22px; height:22px; background:var(--accent); -webkit-mask:var(--chat-sparkle) center/contain no-repeat; mask:var(--chat-sparkle) center/contain no-repeat}
 /* What the agent is doing: one line over the box, a pulsing sparkle and a
-   shimmer running through the words. */
-.chat-activity{
-  padding:0 22px 8px; font-size:12.5px; line-height:1.5; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+   shimmer running through the words. Once the turn has called a tool, the
+   line is a button, with a chevron, that opens and closes the turn's steps
+   in the log. */
+.chat-activity{padding:0 12px 6px}
+.chat-activity-line{
+  display:flex; align-items:center; gap:8px; max-width:100%; margin:0; padding:2px 10px; border:0; border-radius:8px;
+  background:transparent; color:var(--muted); font:inherit; font-size:12.5px; line-height:1.5; text-align:left; cursor:pointer;
+  transition:background-color .15s;
+}
+.chat-activity-line:disabled{cursor:default}
+.chat-activity-line:not(:disabled):hover{background:var(--surface-hover)}
+.chat-activity-line:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px}
+.chat-activity-line::before{content:""; flex:0 0 auto; width:12px; height:12px; background:var(--accent); -webkit-mask:var(--chat-sparkle) center/contain no-repeat; mask:var(--chat-sparkle) center/contain no-repeat; animation:chat-pulse 1.4s ease-in-out infinite}
+.chat-activity-line:not(:disabled)::after{content:""; flex:0 0 auto; width:14px; height:14px; margin-left:-2px; background:var(--chat-chevron) center/contain no-repeat; transition:transform .15s}
+.chat-activity-line[aria-expanded="true"]::after{transform:rotate(180deg)}
+.chat-activity-text{
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   background:linear-gradient(90deg, var(--muted) 0 38%, var(--fg) 50%, var(--muted) 62% 100%) 0 0/250% 100% no-repeat;
   -webkit-background-clip:text; background-clip:text; color:transparent;
   animation:chat-shimmer 2.4s linear infinite;
 }
-.chat-activity::before{content:""; display:inline-block; width:12px; height:12px; margin-right:8px; vertical-align:-1px; background:var(--accent); -webkit-mask:var(--chat-sparkle) center/contain no-repeat; mask:var(--chat-sparkle) center/contain no-repeat; animation:chat-pulse 1.4s ease-in-out infinite}
+/* A turn's steps, under its question: a Steps row with a chevron, and the
+   list, each step's icon joined to the next one's by a dotted line. */
+.chat-steps{display:grid; gap:6px; justify-items:start}
+.chat-steps-head{
+  display:inline-flex; align-items:center; gap:2px; margin:0 0 0 -6px; padding:1px 4px 1px 6px; border:0; border-radius:7px;
+  background:transparent; color:var(--muted); font:inherit; font-size:12.5px; font-weight:600; line-height:1.5; cursor:pointer;
+  transition:background-color .15s, color .15s;
+}
+.chat-steps-head:hover{background:var(--surface-hover); color:var(--fg-secondary)}
+.chat-steps-head:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px}
+.chat-steps-head::after{content:""; width:14px; height:14px; background:var(--chat-chevron) center/contain no-repeat; transition:transform .15s}
+.chat-steps-head[aria-expanded="true"]::after{transform:rotate(180deg)}
+.chat-steps-list{display:grid; gap:6px; margin:0; padding:0; list-style:none}
+.chat-steps-list li{position:relative; padding-left:24px; color:var(--muted); font-size:13px; line-height:1.5; overflow-wrap:anywhere}
+.chat-steps-list li::before{content:""; position:absolute; left:1px; top:3px; width:14px; height:14px; background:var(--muted); -webkit-mask:var(--chat-check) center/contain no-repeat; mask:var(--chat-check) center/contain no-repeat}
+.chat-steps-list li:not(:last-child)::after{content:""; position:absolute; left:7px; top:20px; bottom:-7px; border-left:2px dotted color-mix(in srgb, var(--muted) 60%, transparent)}
+.chat-steps-list li[data-state="failed"]{color:var(--error-fg)}
+.chat-steps-list li[data-state="failed"]::before{background:var(--error-fg); -webkit-mask-image:var(--chat-cross); mask-image:var(--chat-cross)}
+.chat-steps-list li[data-state="stopped"]::before{-webkit-mask-image:var(--chat-cross); mask-image:var(--chat-cross)}
+.chat-steps-list li[data-state="running"]{color:var(--fg-secondary)}
+.chat-steps-list li[data-state="running"]::before{left:4px; top:6.5px; width:7px; height:7px; border-radius:50%; background:var(--accent); -webkit-mask:none; mask:none; animation:chat-pulse 1.4s ease-in-out infinite}
 @keyframes chat-shimmer{from{background-position:100% 0} to{background-position:0 0}}
 @keyframes chat-pulse{50%{transform:scale(.72); opacity:.5}}
 @media (prefers-reduced-motion:reduce){
-  .chat-activity,.chat-activity::before,.chat-streaming::after{animation:none}
-  .chat-activity{background:none; color:var(--muted)}
+  .chat-activity-text,.chat-activity-line::before,.chat-steps-list li::before,.chat-streaming::after{animation:none}
+  .chat-activity-text{background:none; color:var(--muted)}
 }
 /* The box is one card: what is attached, the text, and a toolbar along its
    foot with the paperclip, Write to KB and Send. Model and effort sit under it. */

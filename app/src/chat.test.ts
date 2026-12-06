@@ -27,6 +27,7 @@ import {
   tidyParts,
   resolveChanges,
   startChoice,
+  turnSteps,
   type RunEvent,
 } from "./chat.js";
 import type { PageNode } from "./content.js";
@@ -216,14 +217,22 @@ test("a message view renders replies and links report entries where the pages ar
     image: (name: string) => `/_chat/threads/t/images/${name}`,
   };
   assert.deepEqual(messageView({ role: "assistant", text: "Hi", at: "t" }, options), { role: "assistant", html: "<p>Hi</p>" });
+  // Steps are server text, and go to the drawer as text.
+  assert.deepEqual(messageView({ role: "steps", steps: [{ state: "failed", text: "Reading <b>a</b> failed" }], took: 42000, at: "t" }, options), {
+    role: "steps",
+    steps: [{ state: "failed", text: "Reading <b>a</b> failed" }],
+    took: 42000,
+  });
   assert.deepEqual(messageView({ role: "user", text: "q", at: "t", forcePages: true, slug: "demo" }, options), {
     role: "user",
     text: "q",
+    at: "t",
     forcePages: true,
   });
   assert.deepEqual(messageView({ role: "user", text: "", at: "t", forcePages: false, images: ["a.png"] }, options), {
     role: "user",
     text: "",
+    at: "t",
     forcePages: false,
     images: [{ name: "a.png", href: "/_chat/threads/t/images/a.png" }],
   });
@@ -284,6 +293,7 @@ test("feedback #116: a message's passages are shown among its words, in order, e
   assert.deepEqual(messageView(message, options), {
     role: "user",
     text: "why?",
+    at: "t",
     forcePages: false,
     parts: [
       { quote: { text: "its own pump", title: "Incentive model", href: "/demo/economics/incentive-model", section: "Caustic tanks" } },
@@ -414,6 +424,104 @@ test("a call announced only whole opens on the line, and its result closes it fo
   assert.deepEqual(lines([call, toolResult("c"), call]), ["Reading demo/a…", "Thinking…", null]);
 });
 
+/** The steps each event changed, as "n state text". */
+function steps(events: AgentEvent[]): string[][] {
+  const step = turnSteps();
+  return events.map((event) => step(event).map(({ n, state, text }) => `${n} ${state} ${text}`));
+}
+
+test("the steps list a turn's calls in the order they start, each named as it runs and again once it returns", () => {
+  const write = "mcp__kb25__kb_write_asset";
+  assert.deepEqual(
+    steps([
+      { type: "init", sessionId: ID },
+      thinking,
+      toolCall("ws", "WebSearch"),
+      toolCall("ws", "WebSearch", { query: "sodium D2 lifetime" }),
+      { type: "assistant", blocks: [{ type: "tool_use", id: "ws", name: "WebSearch", input: { query: "sodium D2 lifetime" } }] },
+      toolResult("ws"),
+      thinking,
+      toolCall("w1", write, { space: "physics", name: "lifetime.html" }),
+      toolResult("w1", true),
+      thinking,
+      toolCall("s", "mcp__kb25__kb_search", { query: "uncertainty" }),
+      toolCall("l", "mcp__kb25__kb_list_pages"),
+      toolResult("l"),
+      toolResult("s"),
+      { type: "text", text: "Done." },
+      { type: "result", isError: false, text: "" },
+    ]),
+    [
+      [],
+      [],
+      ["0 running Searching the web…"],
+      ["0 running Searching the web for “sodium D2 lifetime”…"],
+      [],
+      ["0 done Searched the web for “sodium D2 lifetime”"],
+      [],
+      ["1 running Writing “lifetime.html”…"],
+      ["1 failed Writing “lifetime.html” failed"],
+      [],
+      ["2 running Searching the KB for “uncertainty”…"],
+      ["3 running Looking through the KB…"],
+      ["3 done Looked through the KB"],
+      ["2 done Searched the KB for “uncertainty”"],
+      [],
+      [],
+    ]
+  );
+});
+
+test("a step is over once the agent thinks again, and its result can still say it failed", () => {
+  const call: AgentEvent = { type: "assistant", blocks: [{ type: "tool_use", id: "c", name: "mcp__kb25__kb_get_page", input: { slug: "demo/a" } }] };
+  assert.deepEqual(steps([call, thinking, toolResult("c", true), call, toolResult("c")]), [
+    ["0 running Reading demo/a…"],
+    ["0 done Read demo/a"],
+    ["0 failed Reading demo/a failed"],
+    [],
+    [],
+  ]);
+});
+
+test("every call the activity line names has a past tense for the steps", () => {
+  const names = [
+    "WebSearch",
+    "WebFetch",
+    "Unknown",
+    ...[
+      "read_me",
+      "kb_search",
+      "kb_list_spaces",
+      "kb_list_pages",
+      "kb_list_notes",
+      "kb_get_space_instructions",
+      "kb_get_page",
+      "kb_create_page",
+      "kb_create_folder",
+      "kb_create_space",
+      "kb_add_image",
+      "kb_delete_image",
+      "kb_write_asset",
+      "kb_get_asset",
+      "kb_update_page",
+      "kb_add_agent_note",
+      "kb_resolve_agent_note",
+      "kb_move_page",
+      "kb_rename_page",
+      "kb_rename_folder",
+      "kb_archive_page",
+      "kb_restore_page",
+      "kb_delete_page",
+    ].map((tool) => `mcp__kb25__${tool}`),
+  ];
+  for (const name of names) {
+    const step = turnSteps();
+    step(toolCall("c", name));
+    const [{ text }] = step(toolResult("c"));
+    assert.doesNotMatch(text, /^\S+ing\b|…$/, `${name}: ${text}`);
+  }
+});
+
 test("the system prompt keeps the hand-off and the explicit-request rule", () => {
   assert.match(CHAT_PROMPT, /do not summarise them, list them, link them/);
   assert.match(CHAT_PROMPT, /<kb25-attachments>[^\n]*kb_add_image[^\n]*paperclip/);
@@ -495,7 +603,8 @@ async function withChat(
   body: (ctx: { chat: ReturnType<typeof makeChat>; fake: ReturnType<typeof fakeTurns>; kbDir: string }) => Promise<void>,
   status: AgentStatus = OK,
   canShow?: Engine["canShow"],
-  extra: Partial<Engine> = {}
+  extra: Partial<Engine> = {},
+  now = () => new Date("2026-10-17T10:00:00.000Z")
 ) {
   const kb = await makeTempKb();
   try {
@@ -506,7 +615,7 @@ async function withChat(
       workDir: path.join(kb.dir, "work"),
       mcp: { command: "/usr/bin/node", args: ["mcp.mjs"], env: { KB_DIR: kb.dir, KB25_COMMIT_VIA: "chat" } },
       pages: async () => PAGES,
-      now: () => new Date("2026-10-17T10:00:00.000Z"),
+      now,
     });
     await body({ chat, fake, kbDir: kb.dir });
   } finally {
@@ -616,6 +725,13 @@ test("a writing turn ends with a report of the pages, and the next turn resumes 
       assert.equal(fake.calls[1].mcp.env.KB25_INSTRUCTIONS_NONCE, fake.calls[0].mcp.env.KB25_INSTRUCTIONS_NONCE);
       assert.equal(fake.calls[1].mcp.env.KB25_READ_ME_TOKEN, fake.calls[0].mcp.env.KB25_READ_ME_TOKEN);
       assert.ok(events.some((e) => e.type === "activity" && e.text === "Writing “Incentive model”…"));
+      assert.deepEqual(
+        events.filter((e) => e.type === "step"),
+        [
+          { type: "step", n: 0, state: "running", text: "Writing “Incentive model”…" },
+          { type: "step", n: 0, state: "done", text: "Wrote “Incentive model”" },
+        ]
+      );
       const thread = await chat.thread(ID);
       const last = thread?.messages.at(-1);
       assert.deepEqual(last, {
@@ -625,11 +741,17 @@ test("a writing turn ends with a report of the pages, and the next turn resumes 
           { kind: "created", what: "page", id: "inc-id", slug: "demo/economics/incentive-model", title: "Incentive model" },
         ],
       });
-      // No assistant text in the writing turn: the report is the whole reply.
+      // No assistant text in the writing turn: its steps and the report are the whole reply.
       assert.deepEqual(
         thread?.messages.map((m) => m.role),
-        ["user", "assistant", "user", "report"]
+        ["user", "assistant", "user", "steps", "report"]
       );
+      assert.deepEqual(thread?.messages[3], {
+        role: "steps",
+        at: "2026-10-17T10:00:00.000Z",
+        steps: [{ state: "done", text: "Wrote “Incentive model”" }],
+        took: 0,
+      });
     }
   );
 });
@@ -1117,6 +1239,7 @@ test("a model or effort that is not a plain name is refused before anything runs
 });
 
 test("stopping a turn keeps what it wrote and says it was stopped", async () => {
+  let time = Date.parse("2026-10-17T10:00:00.000Z");
   await withChat(
     [
       {
@@ -1125,6 +1248,7 @@ test("stopping a turn keeps what it wrote and says it was stopped", async () => 
           { type: "assistant", blocks: [{ type: "tool_use", id: "t1", name: "mcp__kb25__kb_create_page", input: { title: "A" } }] },
           { type: "tool_result", toolUseId: "t1", isError: false, text: JSON.stringify({ created: true, slug: "demo/a", id: "a1" }) },
           { type: "text", text: "Now the second" },
+          { type: "tool_call", id: "t2", name: "mcp__kb25__kb_create_page", input: { title: "B" } },
         ],
         hold: true,
       },
@@ -1136,19 +1260,35 @@ test("stopping a turn keeps what it wrote and says it was stopped", async () => 
       await untilHeld(fake);
       assert.equal(chat.activeCount(), 1);
       const done = finished(chat, ID);
+      // Stopped 42 seconds after the question, which its steps keep.
+      time += 42_000;
       assert.equal(chat.stop(ID), true);
       await done;
       const thread = await chat.thread(ID);
       assert.deepEqual(
         thread?.messages.map((m) => m.role),
-        ["user", "report", "assistant", "error"]
+        ["user", "steps", "report", "assistant", "error"]
       );
+      // The call it was making when stopped is kept as stopped.
+      assert.deepEqual(thread?.messages[1], {
+        role: "steps",
+        steps: [
+          { state: "done", text: "Wrote “A”" },
+          { state: "stopped", text: "Stopped writing “B”" },
+        ],
+        took: 42_000,
+        at: "2026-10-17T10:00:42.000Z",
+      });
       // What it had streamed is kept, though the block never finished.
-      assert.equal(thread?.messages[2] && "text" in thread.messages[2] ? thread.messages[2].text : "", "Now the second");
-      assert.deepEqual(thread?.messages.at(-1), { role: "error", text: "Stopped.", at: "2026-10-17T10:00:00.000Z" });
+      assert.equal(thread?.messages[3] && "text" in thread.messages[3] ? thread.messages[3].text : "", "Now the second");
+      assert.deepEqual(thread?.messages.at(-1), { role: "error", text: "Stopped.", at: "2026-10-17T10:00:42.000Z" });
       assert.equal(chat.activeCount(), 0);
       assert.equal(idle, 1);
-    }
+    },
+    OK,
+    undefined,
+    {},
+    () => new Date(time)
   );
 });
 
