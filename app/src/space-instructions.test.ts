@@ -2,7 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import Fastify, { type FastifyInstance } from "fastify";
 import { Content } from "./content.js";
+import { makeGit } from "./git.js";
+import { makeKbWrites } from "./kb-writes.js";
+import { makeSeenPages } from "./seen.js";
+import { registerFormParser } from "./server/http.js";
+import { registerPageRoutes } from "./server/pages.js";
+import { makeRender } from "./server/render.js";
+import { registerSpaceRoutes } from "./server/spaces.js";
 import {
   CHAR_CAP,
   INSTRUCTIONS_LEAF,
@@ -22,7 +30,8 @@ import {
   threadInstructionsNonce,
   type SpaceInstructions,
 } from "./space-instructions.js";
-import { makeTempKb, pathExists, type TempKb } from "./test-helpers.js";
+import { makePageCounter } from "./telemetry.js";
+import { git, makeTempKb, pathExists, type TempKb } from "./test-helpers.js";
 
 /** A fixture for the pure helpers, with no filesystem involved. */
 function instructions(over: Partial<SpaceInstructions> = {}): SpaceInstructions {
@@ -211,6 +220,98 @@ test("space instructions: the instructions file stays out of the tree", async ()
   } finally {
     await kb.cleanup();
   }
+});
+
+// --- editor -----------------------------------------------------------------
+
+/** The page and space routes over a throwaway KB with one committed space, "DE". */
+async function withEditor(run: (ctx: { app: FastifyInstance; kb: TempKb; content: Content }) => Promise<void>) {
+  const kb = await makeTempKb();
+  const app = Fastify();
+  try {
+    const content = new Content(kb.dir);
+    const writes = makeKbWrites({ content, git: makeGit(kb.dir), via: "test" });
+    await writes.createSpace("DE");
+    const site = {
+      siteTitle: "KB",
+      username: "",
+      content,
+      git: makeGit(kb.dir),
+      writes,
+      seen: makeSeenPages(kb.dir, async () => []),
+      pageCounter: makePageCounter({ file: path.join(kb.dir, ".kb25", "telemetry.json"), url: null }),
+    };
+    const ctx = { ...site, render: makeRender(site) };
+    registerFormParser(app);
+    registerSpaceRoutes(app, ctx);
+    registerPageRoutes(app, ctx);
+    await run({ app, kb, content });
+  } finally {
+    await app.close();
+    await kb.cleanup();
+  }
+}
+
+/** The editor's textarea: its name, and the text a browser shows in it. */
+function editorField(html: string): { name: string; text: string } {
+  const match = /<textarea id="markdown" name="(\w+)" spellcheck="false">\n([\s\S]*?)<\/textarea>/.exec(html);
+  assert.ok(match, "the editor has its textarea");
+  return { name: match[1], text: match[2] };
+}
+
+function saveBody(app: FastifyInstance, body: string) {
+  return app.inject({
+    method: "POST",
+    url: "/_edit/de/_instructions",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    payload: new URLSearchParams({ body }).toString(),
+  });
+}
+
+test("feedback #113: the instructions editor shows only the text, and a save keeps the header", async () => {
+  await withEditor(async ({ app, kb, content }) => {
+    const opened = await app.inject({ url: "/_instructions?space=de" });
+    assert.equal(opened.headers.location, "/_edit/de/_instructions");
+    const fsPath = path.join(kb.dir, "de", "_instructions.md");
+    const scaffold = await fs.readFile(fsPath, "utf8");
+    const [header, id] = /^---\ntitle: Space instructions\nid: (\w+)\n---\n/.exec(scaffold) ?? [];
+    assert.ok(header && id, scaffold);
+
+    // The scaffold's body is the one empty line after its header.
+    const empty = await app.inject({ url: "/_edit/de/_instructions" });
+    assert.deepEqual(editorField(empty.body), { name: "body", text: "\n" });
+    assert.match(empty.body, /<label class="editor-label" for="markdown">Instructions<\/label>/);
+    assert.ok(!empty.body.includes("title: Space instructions") && !empty.body.includes(id));
+
+    // A browser sends a textarea's lines with CRLF.
+    const saved = await saveBody(app, "Answer in German.\r\n\r\nNo em-dashes.\r\n");
+    assert.equal(saved.statusCode, 302);
+    assert.equal(saved.headers.location, "/de/_instructions");
+    assert.equal(await fs.readFile(fsPath, "utf8"), `${header}Answer in German.\n\nNo em-dashes.\n`);
+    assert.equal((await loadSpaceInstructions(content, "de"))?.text, "Answer in German.\n\nNo em-dashes.");
+
+    const reopened = await app.inject({ url: "/_edit/de/_instructions" });
+    assert.deepEqual(editorField(reopened.body), { name: "body", text: "Answer in German.\n\nNo em-dashes.\n" });
+  });
+});
+
+test("feedback #113: saving the instructions unchanged commits nothing, a leading blank line included", async () => {
+  await withEditor(async ({ app, kb }) => {
+    const fsPath = await writeInstructions(kb.dir, "de", "\nAnswer in German.\n");
+    const raw = await fs.readFile(fsPath, "utf8");
+    const repo = path.join(kb.dir, "de");
+    await git(repo, "add", "_instructions.md");
+    await git(repo, "commit", "-qm", "Write the instructions");
+    const commits = await git(repo, "rev-list", "--count", "HEAD");
+
+    // A browser drops the newline that opens a textarea, so the page sends one for it to drop.
+    const { text } = editorField((await app.inject({ url: "/_edit/de/_instructions" })).body);
+    assert.equal(text, "\nAnswer in German.\n");
+
+    assert.equal((await saveBody(app, text)).statusCode, 302);
+    assert.equal(await fs.readFile(fsPath, "utf8"), raw);
+    assert.equal(await git(repo, "rev-list", "--count", "HEAD"), commits);
+  });
 });
 
 // --- cap state --------------------------------------------------------------

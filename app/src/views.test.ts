@@ -1893,6 +1893,8 @@ test("space instructions: an ordinary edit page gets no hint and no counter", ()
   assert.doesNotMatch(html, /data-instructions-count/);
   // The slug-rename field is the normal affordance.
   assert.match(html, /<input id="slug" name="slug"/);
+  // The whole file, header included, is edited and posted.
+  assert.match(html, /<textarea id="markdown" name="markdown" spellcheck="false">\n---\ntitle: Notes\n---\n# Notes\n<\/textarea>/);
 });
 
 test("space instructions: the instructions editor swaps slug rename for a counter", () => {
@@ -1909,8 +1911,10 @@ test("space instructions: the instructions editor swaps slug rename for a counte
   assert.match(html, /<span data-instructions-cap>2000<\/span>/);
   // Renaming this file would break the mechanism that finds it.
   assert.doesNotMatch(html, /<input id="slug" name="slug"/);
-  // It still posts to the ordinary editor endpoint.
+  // It still posts to the ordinary editor endpoint, but only the text: the
+  // header is kept as it is on disk.
   assert.match(html, /action="\/_edit\/kb25\/_instructions"/);
+  assert.match(html, /<textarea id="markdown" name="body" spellcheck="false">/);
 });
 
 test("space instructions: the counter script ships only on that editor", () => {
@@ -1923,9 +1927,9 @@ test("space instructions: the counter script ships only on that editor", () => {
       instructions: { cap: 2000, spaceTitle: "KB25" },
     })
   );
-  // The counter measures the body, not the frontmatter, since that is what is
-  // delivered to the LLM and measured against the cap.
-  assert.match(html, /const bodyOf = \(raw\)/);
+  // The editor holds only the body, which is what is delivered to the LLM and
+  // measured against the cap.
+  assert.match(html, /const chars = area\.value\.trim\(\)\.length;/);
   assert.match(html, /area\.addEventListener\("input", render\)/);
 });
 
