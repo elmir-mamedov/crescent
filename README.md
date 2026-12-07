@@ -58,8 +58,10 @@ The installer asks a few yes/no questions; pressing Enter accepts each default.
 It installs crescent into `~/Library/Application Support/KB25` on macOS or
 `%LOCALAPPDATA%\KB25` on Windows, and keeps pages in a `Crescent` folder in
 your home folder. If it finds an existing knowledge base, it offers to use
-that instead. It can also connect crescent to the Claude app and to Claude
-Code.
+that instead. A new `Crescent` folder starts with an example space, How
+Computers Work, to show what crescent pages can hold; delete it from the
+spaces page once you have seen it. It can also connect crescent to the Claude
+app and to Claude Code.
 
 After installation, crescent opens from Spotlight on macOS or the Start menu on
 Windows.

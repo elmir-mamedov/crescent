@@ -29,6 +29,7 @@ import {
   readEnvFile,
   recordUpdate,
   removeShippedSkill,
+  requestExampleSpace,
   sleep,
   stopServer,
   tildify,
@@ -289,7 +290,8 @@ function replaceApp() {
 
 /**
  * Write KB25_HOME/.env on first install; keep it, and the pages, on every later
- * run. Until KB25 holds a space, offer a knowledge base set up before it.
+ * run. Until KB25 holds a space, offer a knowledge base set up before it. A
+ * first install that finds none asks for the example space in a new one.
  */
 async function ensureSettings() {
   const current = readEnvFile(p.envFile).KB_DIR;
@@ -312,6 +314,9 @@ async function ensureSettings() {
 
   const kbDir = adopted ?? path.join(os.homedir(), "Crescent");
   fs.mkdirSync(kbDir, { recursive: true });
+  // A new knowledge base starts with the example space. A ~/Crescent left by
+  // an earlier install, which removal keeps, starts with what it holds.
+  if (!adopted && spaces(kbDir).length === 0) requestExampleSpace(kbDir);
   fs.writeFileSync(
     p.envFile,
     [
