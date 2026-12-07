@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 370" width="760" height="370" font-family="Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Left: a cross-section of a flash cell. On the silicon sit a source and a drain; above them, inside an insulator, is the floating gate holding trapped electrons, and on top is the control gate. Trapped electrons make the transistor harder to switch on. Right: a cell storing 1 bit distinguishes 2 levels of trapped charge (erased reads 1, programmed reads 0); a cell storing 3 bits distinguishes 8 levels."><title>A flash cell stores bits as electrons trapped on an insulated floating gate. Two levels of charge give 1 bit per cell; eight levels give 3 bits.</title>
+<text x="380" y="24" font-size="15" fill="#1e293b" font-weight="700" text-anchor="middle">A flash cell stores bits as electrons trapped on an insulated gate</text>
+<rect x="40" y="250" width="270" height="56" fill="#e2e8f0" stroke="#94a3b8"/>
+<text x="175" y="296" font-size="12" fill="#64748b" text-anchor="middle">silicon</text>
+<rect x="52" y="250" width="62" height="24" rx="3" fill="#cbd5e1" stroke="#94a3b8"/>
+<text x="83" y="266" font-size="11" fill="#334155" text-anchor="middle">source</text>
+<rect x="236" y="250" width="62" height="24" rx="3" fill="#cbd5e1" stroke="#94a3b8"/>
+<text x="267" y="266" font-size="11" fill="#334155" text-anchor="middle">drain</text>
+<rect x="104" y="150" width="142" height="100" fill="#fef3c7" stroke="#d97706"/>
+<rect x="116" y="196" width="118" height="30" rx="3" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
+<g fill="#7c3aed"><circle cx="133" cy="211" r="7"/><circle cx="154" cy="211" r="7"/><circle cx="175" cy="211" r="7"/><circle cx="196" cy="211" r="7"/><circle cx="217" cy="211" r="7"/></g>
+<g font-size="12" font-weight="700" fill="#fff" text-anchor="middle"><text x="133" y="215">−</text><text x="154" y="215">−</text><text x="175" y="215">−</text><text x="196" y="215">−</text><text x="217" y="215">−</text></g>
+<rect x="104" y="116" width="142" height="34" rx="3" fill="#475569"/>
+<text x="175" y="138" font-size="12" fill="#fff" text-anchor="middle" font-weight="600">control gate</text>
+<line x1="246" y1="172" x2="330" y2="172" stroke="#94a3b8" stroke-width="1"/>
+<text x="336" y="176" font-size="12" fill="#1e293b" font-weight="600">insulator</text>
+<text x="336" y="191" font-size="11" fill="#64748b">holds electrons in for years</text>
+<line x1="234" y1="211" x2="330" y2="211" stroke="#94a3b8" stroke-width="1"/>
+<text x="336" y="215" font-size="12" fill="#1e293b" font-weight="600">floating gate</text>
+<text x="336" y="230" font-size="11" fill="#64748b">trapped electrons</text>
+<text x="230" y="332" font-size="12" fill="#334155" text-anchor="middle">Trapped electrons make the transistor harder to switch on.</text>
+<text x="230" y="350" font-size="12" fill="#64748b" text-anchor="middle">The drive measures how hard, and reads that as bits.</text>
+<text x="630" y="62" font-size="13" fill="#1e293b" font-weight="700" text-anchor="middle">More levels, more bits</text>
+<line x1="528" y1="300" x2="528" y2="102" stroke="#94a3b8" stroke-width="1.5"/>
+<polygon points="528,90 523,103 533,103" fill="#94a3b8"/>
+<text x="518" y="196" font-size="11" fill="#64748b" text-anchor="middle" transform="rotate(-90 518 196)">more trapped electrons</text>
+<text x="587" y="84" font-size="11" fill="#334155" text-anchor="middle">1 bit per cell</text>
+<rect x="552" y="92" width="70" height="104" fill="#7c3aed"/>
+<text x="587" y="148" font-size="16" fill="#fff" font-weight="700" text-anchor="middle">0</text>
+<text x="587" y="164" font-size="10" fill="#fff" text-anchor="middle">programmed</text>
+<rect x="552" y="196" width="70" height="104" fill="#ede9fe" stroke="#c4b5fd"/>
+<text x="587" y="252" font-size="16" fill="#4c1d95" font-weight="700" text-anchor="middle">1</text>
+<text x="587" y="268" font-size="10" fill="#6d28d9" text-anchor="middle">erased</text>
+<text x="687" y="84" font-size="11" fill="#334155" text-anchor="middle">3 bits per cell</text>
+<g stroke="#fff" stroke-width="1">
+<rect x="652" y="92" width="70" height="26" fill="#4c1d95"/>
+<rect x="652" y="118" width="70" height="26" fill="#5b21b6"/>
+<rect x="652" y="144" width="70" height="26" fill="#6d28d9"/>
+<rect x="652" y="170" width="70" height="26" fill="#7c3aed"/>
+<rect x="652" y="196" width="70" height="26" fill="#8b5cf6"/>
+<rect x="652" y="222" width="70" height="26" fill="#a78bfa"/>
+<rect x="652" y="248" width="70" height="26" fill="#c4b5fd"/>
+<rect x="652" y="274" width="70" height="26" fill="#ede9fe"/>
+</g>
+<text x="587" y="318" font-size="11" fill="#64748b" text-anchor="middle">2 levels</text>
+<text x="687" y="318" font-size="11" fill="#64748b" text-anchor="middle">8 levels</text>
+<text x="630" y="340" font-size="11" fill="#334155" text-anchor="middle">Finer steps hold more bits,</text>
+<text x="630" y="356" font-size="11" fill="#64748b" text-anchor="middle">but are harder to tell apart.</text>
+</svg>

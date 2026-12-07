@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" width="760" height="300" font-family="Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="How far away is the data? If reading a register took one second, the cache would take about four seconds and RAM about seven minutes"><title>How far away is the data? If reading a register took one second, the cache would take about four seconds and RAM about seven minutes</title><defs><style>.m{font-family:'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace}</style></defs>
+<rect x="30" y="40" width="210" height="150" rx="10" fill="#fff" stroke="#059669" stroke-width="1.5"/>
+<path d="M30,74 V50 Q30,40 40,40 H230 Q240,40 240,50 V74 Z" fill="#059669"/>
+<text x="44" y="62" font-size="14" fill="#fff" font-weight="600">Registers</text>
+<text x="46" y="98" font-size="13" fill="#64748b" font-style="italic">in your hand</text>
+<text x="46" y="136" font-size="24" fill="#065f46" font-weight="700">1 second</text>
+<text x="46" y="168" font-size="12" fill="#64748b">really: well under 1 ns</text>
+<rect x="250" y="40" width="210" height="150" rx="10" fill="#fff" stroke="#2563eb" stroke-width="1.5"/>
+<path d="M250,74 V50 Q250,40 260,40 H450 Q460,40 460,50 V74 Z" fill="#2563eb"/>
+<text x="264" y="62" font-size="14" fill="#fff" font-weight="600">Cache</text>
+<text x="266" y="98" font-size="13" fill="#64748b" font-style="italic">on your desk</text>
+<text x="266" y="136" font-size="24" fill="#1e40af" font-weight="700">≈ 4 seconds</text>
+<text x="266" y="168" font-size="12" fill="#64748b">really: ≈ 1 ns</text>
+<rect x="520" y="40" width="210" height="150" rx="10" fill="#fff" stroke="#ea580c" stroke-width="1.5"/>
+<path d="M520,74 V50 Q520,40 530,40 H720 Q730,40 730,50 V74 Z" fill="#ea580c"/>
+<text x="534" y="62" font-size="14" fill="#fff" font-weight="600">RAM</text>
+<text x="536" y="98" font-size="13" fill="#64748b" font-style="italic">a library across town</text>
+<text x="536" y="136" font-size="24" fill="#9a3412" font-weight="700">≈ 7 minutes</text>
+<text x="536" y="168" font-size="12" fill="#64748b">really: ≈ 100 ns</text>
+<text x="380" y="24" font-size="14" fill="#1e293b" font-weight="700" text-anchor="middle">If reading a register took one second…</text>
+<line x1="135" y1="222" x2="625" y2="222" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="2 6" stroke-linecap="round"/>
+<circle cx="135" cy="222" r="7" fill="#059669"/>
+<circle cx="355" cy="222" r="7" fill="#2563eb"/>
+<circle cx="625" cy="222" r="7" fill="#ea580c"/>
+<text x="245" y="246" font-size="12" fill="#64748b" text-anchor="middle">a little further</text>
+<text x="490" y="246" font-size="12" fill="#64748b" text-anchor="middle">much, much further</text>
+<text x="380" y="284" font-size="11" fill="#64748b" text-anchor="middle" font-style="italic">Rough figures for a ~4 GHz desktop processor. Cache sits between the CPU and RAM and keeps copies of recently used data.</text>
+</svg>

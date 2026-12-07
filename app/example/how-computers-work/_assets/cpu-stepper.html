@@ -1,0 +1,130 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:var(--kb-fg);font-family:var(--kb-font);font-size:14px}
+.wrap{padding:4px 2px 8px}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.btn{font-family:var(--kb-font);font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid var(--kb-line);background:var(--kb-surface);color:var(--kb-fg);cursor:pointer}
+.btn.primary{background:var(--kb-accent);border-color:var(--kb-accent);color:var(--kb-on-accent);font-weight:600}
+.btn:disabled{opacity:.45;cursor:default}
+.phases{display:flex;gap:4px;margin-left:auto}
+.ph{font-size:12px;padding:4px 9px;border-radius:999px;border:1px solid var(--kb-line);color:var(--kb-muted)}
+.ph.on{font-weight:700;color:var(--kb-on-accent)}
+.ph.on.f{background:var(--kb-blue);border-color:var(--kb-blue)}
+.ph.on.d{background:var(--kb-purple);border-color:var(--kb-purple)}
+.ph.on.e{background:var(--kb-orange);border-color:var(--kb-orange)}
+.explain{border:1px solid var(--kb-line);border-left:4px solid var(--kb-accent);background:var(--kb-surface);border-radius:8px;padding:10px 12px;line-height:1.45;min-height:66px;margin-bottom:12px}
+.explain b{font-weight:700}
+.explain code,.mono{font-family:var(--kb-mono)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(285px,1fr));gap:10px}
+.panel{border:1px solid var(--kb-line);border-radius:10px;padding:10px 12px}
+.panel h4{margin:0 0 8px;font-size:13px;letter-spacing:.02em;color:var(--kb-muted);font-weight:600;text-transform:uppercase}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:4px 6px;border-radius:7px;border:1.5px solid transparent;margin:0 -6px 2px}
+.row.cur{border-color:var(--kb-blue)}
+.row.cur.d{border-color:var(--kb-purple)}
+.row.cur.e{border-color:var(--kb-orange)}
+.addr{font-family:var(--kb-mono);font-size:12px;color:var(--kb-muted);width:46px;flex:none}
+.bytes{display:flex;flex-wrap:wrap;gap:3px;flex:none}
+.by{font-family:var(--kb-mono);font-size:12px;padding:2px 4px;border-radius:4px;border:1px solid var(--kb-line);background:var(--kb-surface)}
+.row.cur .by{border-color:var(--kb-blue);font-weight:700}
+.row.cur.d .by{border-color:var(--kb-purple)}
+.row.cur.e .by{border-color:var(--kb-orange)}
+.asm{font-family:var(--kb-mono);font-size:12px;color:var(--kb-muted);margin-left:auto;white-space:nowrap}
+.row.cur.d .asm,.row.cur.e .asm,.row.done .asm{color:var(--kb-fg)}
+.foot{font-size:11.5px;color:var(--kb-muted);margin-top:6px}
+.data{margin-top:10px;padding-top:8px;border-top:1px dashed var(--kb-line)}
+.reg{padding:6px 8px;border-radius:8px;border:1.5px solid var(--kb-line);margin-bottom:6px;transition:border-color .2s}
+.reg.chg{border-color:var(--kb-orange)}
+.reg .h{display:flex;align-items:baseline;gap:8px}
+.reg .n{font-family:var(--kb-mono);font-weight:700;width:30px}
+.reg .x{font-family:var(--kb-mono);font-size:15px}
+.reg .dv{margin-left:auto;font-family:var(--kb-mono);font-size:13px;color:var(--kb-muted)}
+.reg .b{font-family:var(--kb-mono);font-size:10.5px;color:var(--kb-muted);margin-top:3px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reg .b span.one{color:var(--kb-fg);font-weight:700}
+.reg .what{font-size:11.5px;color:var(--kb-muted)}
+.flash{animation:fl .6s ease-out}
+@keyframes fl{0%{background:var(--kb-orange);color:var(--kb-on-accent)}100%{}}
+</style></head><body><div class="wrap">
+<div class="top">
+  <button class="btn primary" id="step">Step ▸</button>
+  <button class="btn" id="reset">Reset</button>
+  <div class="phases"><span class="ph f" id="pf">Fetch</span><span class="ph d" id="pd">Decode</span><span class="ph e" id="pe">Execute</span></div>
+</div>
+<div class="explain" id="ex"></div>
+<div class="grid">
+  <div class="panel">
+    <h4>Memory</h4>
+    <div id="prog"></div>
+    <div class="foot">The words on the right are for you. The CPU only ever sees the bytes.</div>
+    <div class="data"><div class="row" id="drow"><span class="addr">2000</span><span class="bytes" id="dbytes"></span><span class="asm">a 4-byte number</span></div></div>
+  </div>
+  <div class="panel">
+    <h4>CPU registers</h4>
+    <div id="regs"></div>
+  </div>
+</div>
+</div>
+<script>
+const P = [
+  {a:0x1000, b:['b8','02','00','00','00'], asm:'mov eax, 2'},
+  {a:0x1005, b:['bb','03','00','00','00'], asm:'mov ebx, 3'},
+  {a:0x100a, b:['01','d8'], asm:'add eax, ebx'},
+  {a:0x100c, b:['89','04','25','00','20','00','00'], asm:'mov [0x2000], eax'},
+];
+const hx = (n, w) => n.toString(16).padStart(w, '0');
+const T = [
+  ['f', i => `<b>Fetch.</b> The CPU sends the address in <code>rip</code>, <code>0x1000</code>, to memory and reads the instruction stored there: <code>b8 02 00 00 00</code>.`],
+  ['d', i => `<b>Decode.</b> <code>b8</code> means “put a 4-byte number into <code>eax</code>”. The number is the next four bytes, <code>02 00 00 00</code>. They are stored lowest byte first, so the number is 2.`],
+  ['e', i => `<b>Execute.</b> <code>eax</code> becomes 2. <code>rip</code> moves past the 5 bytes just read, to <code>0x1005</code>: the next instruction.`],
+  ['f', i => `<b>Fetch.</b> Read the instruction at <code>rip</code> = <code>0x1005</code>: <code>bb 03 00 00 00</code>.`],
+  ['d', i => `<b>Decode.</b> <code>bb</code> is <code>b8</code> + 3, and register number 3 is <code>ebx</code>. So this means “put the number 3 into <code>ebx</code>”.`],
+  ['e', i => `<b>Execute.</b> <code>ebx</code> becomes 3. <code>rip</code> moves on to <code>0x100a</code>.`],
+  ['f', i => `<b>Fetch.</b> Read the instruction at <code>0x100a</code>: <code>01 d8</code>. Only two bytes this time; x86 instructions come in different lengths.`],
+  ['d', i => `<b>Decode.</b> <code>01</code> means “add one register into another”. <code>d8</code> is <code>11 011 000</code> in binary: both operands are registers, 011 = <code>ebx</code> is added, 000 = <code>eax</code> receives the result.`],
+  ['e', i => `<b>Execute.</b> The ALU adds 2 + 3. <code>eax</code> becomes 5. Look at its bits: <code>101</code> is 4 + 1. <code>rip</code> moves on to <code>0x100c</code>.`],
+  ['f', i => `<b>Fetch.</b> Read the instruction at <code>0x100c</code>: <code>89 04 25 00 20 00 00</code>, seven bytes.`],
+  ['d', i => `<b>Decode.</b> <code>89</code> means “copy a register into memory”. <code>04 25</code> say the address is written out in full, and <code>00 20 00 00</code> is that address, lowest byte first: <code>0x2000</code>.`],
+  ['e', i => `<b>Execute.</b> The CPU sends address <code>0x2000</code> over the bus, along with the value in <code>eax</code>. Memory at <code>0x2000</code> now holds <code>05 00 00 00</code>, the number 5. <code>rip</code> moves on to <code>0x1013</code>.`],
+];
+const START = `The program’s bytes sit in memory from address <code>0x1000</code>. The register <code>rip</code> (the instruction pointer) holds <code>0x1000</code>, so that is where the CPU will look first. Press <b>Step</b>.`;
+const DONE = `<b>Done.</b> The CPU computed 2 + 3 in its registers and wrote the result into memory, in 12 small steps. A real CPU does billions of these a second. Press <b>Reset</b> to watch again.`;
+const WHAT = {rip:'instruction pointer: where the next instruction is', eax:'general-purpose register', ebx:'general-purpose register'};
+let k, st, changed;
+function reset() { k = 0; st = {rip:0x1000, eax:0, ebx:0, mem:[0,0,0,0]}; changed = new Set(); render(); }
+function apply(i) {
+  changed = new Set();
+  const ch = (r, v) => { st[r] = v; changed.add(r); };
+  if (i === 2) { ch('eax', 2); ch('rip', 0x1005); }
+  if (i === 5) { ch('ebx', 3); ch('rip', 0x100a); }
+  if (i === 8) { ch('eax', st.eax + st.ebx); ch('rip', 0x100c); }
+  if (i === 11) { const v = st.eax; st.mem = [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255]; changed.add('mem'); ch('rip', 0x1013); }
+}
+function bits(v) {
+  const s = v.toString(2).padStart(32, '0');
+  return [0, 8, 16, 24].map(j => s.slice(j, j + 8).split('').map(c => c === '1' ? '<span class="one">1</span>' : '0').join('')).join(' ');
+}
+function render() {
+  const cur = k > 0 && k <= 12 ? k - 1 : -1;
+  const ph = cur >= 0 ? T[cur][0] : '';
+  const ins = cur >= 0 ? Math.floor(cur / 3) : -1;
+  ['f','d','e'].forEach(p => document.getElementById('p' + p).classList.toggle('on', p === ph));
+  document.getElementById('ex').innerHTML = k === 0 ? START : k > 12 ? DONE : T[cur][1]();
+  document.getElementById('prog').innerHTML = P.map((p, i) => {
+    const c = i === ins ? ' cur ' + ph : (i < ins || k > 12 ? ' done' : '');
+    return `<div class="row${c}"><span class="addr">${hx(p.a, 4)}</span><span class="bytes">${p.b.map(b => `<span class="by">${b}</span>`).join('')}</span><span class="asm">${p.asm}</span></div>`;
+  }).join('');
+  const db = document.getElementById('dbytes');
+  db.innerHTML = st.mem.map(b => `<span class="by${changed.has('mem') ? ' flash' : ''}">${hx(b, 2)}</span>`).join('');
+  document.getElementById('drow').classList.toggle('cur', changed.has('mem'));
+  document.getElementById('drow').classList.toggle('e', changed.has('mem'));
+  document.getElementById('regs').innerHTML = ['rip', 'eax', 'ebx'].map(r => {
+    const v = st[r];
+    return `<div class="reg${changed.has(r) ? ' chg' : ''}"><div class="h"><span class="n">${r}</span><span class="x${changed.has(r) ? ' flash' : ''}">${hx(v, 8)}</span>${r === 'rip' ? '' : `<span class="dv">= ${v}</span>`}</div>` +
+      (r === 'rip' ? `<div class="what">${WHAT[r]}</div>` : `<div class="b">${bits(v)}</div>`) + `</div>`;
+  }).join('');
+  document.getElementById('step').disabled = k > 12;
+}
+document.getElementById('step').onclick = () => { if (k <= 12) { k++; if (k <= 12) { changed = new Set(); if ((k - 1) % 3 === 2) apply(k - 1); } else changed = new Set(); render(); } };
+document.getElementById('reset').onclick = reset;
+reset();
+</script></body></html>

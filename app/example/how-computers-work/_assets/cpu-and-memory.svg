@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" width="760" height="380" font-family="Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="The CPU (control unit, ALU, registers) talks to memory over a bus: it sends an address and data travels back or forth"><title>The CPU (control unit, ALU, registers) talks to memory over a bus: it sends an address and data travels back or forth</title><defs><style>.m{font-family:'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace}</style><marker id="a-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9,5 L0,9.2 z" fill="#2563eb"/></marker><marker id="a-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9,5 L0,9.2 z" fill="#ea580c"/></marker></defs>
+<rect x="20" y="20" width="330" height="340" rx="10" fill="#fff" stroke="#334155" stroke-width="1.5"/>
+<path d="M20,54 V30 Q20,20 30,20 H340 Q350,20 350,30 V54 Z" fill="#334155"/>
+<text x="34" y="42" font-size="14" fill="#fff" font-weight="600">CPU</text>
+<text x="336" y="41.5" font-size="12" fill="#fff" text-anchor="end" opacity="0.9">the processor</text>
+<rect x="40" y="70" width="290" height="70" rx="8" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1.2"/>
+<text x="56" y="94" font-size="14" fill="#5b21b6" font-weight="700">Control unit</text>
+<text x="56" y="113" font-size="12" fill="#64748b">reads each instruction and tells</text>
+<text x="56" y="129" font-size="12" fill="#64748b">the other parts what to do</text>
+<rect x="40" y="152" width="290" height="70" rx="8" fill="#fff7ed" stroke="#fed7aa" stroke-width="1.2"/>
+<text x="56" y="176" font-size="14" fill="#9a3412" font-weight="700">ALU</text>
+<text x="96" y="176" font-size="12" fill="#64748b">arithmetic logic unit</text>
+<text x="56" y="195" font-size="12" fill="#64748b">the calculator: add, subtract,</text>
+<text x="56" y="211" font-size="12" fill="#64748b">compare, AND, OR, shift…</text>
+<rect x="40" y="234" width="290" height="110" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.2"/>
+<text x="56" y="258" font-size="14" fill="#065f46" font-weight="700">Registers</text>
+<text x="140" y="258" font-size="12" fill="#64748b">a handful of tiny, very fast slots</text>
+<text x="60" y="285" font-size="13" fill="#065f46" font-weight="700" class="m">eax</text>
+<rect x="100" y="270" width="210" height="20" rx="4" fill="#fff" stroke="#a7f3d0" stroke-width="1.2"/>
+<text x="112" y="285" font-size="13" fill="#1e293b" class="m">00000002</text>
+<text x="60" y="308" font-size="13" fill="#065f46" font-weight="700" class="m">ebx</text>
+<rect x="100" y="293" width="210" height="20" rx="4" fill="#fff" stroke="#a7f3d0" stroke-width="1.2"/>
+<text x="112" y="308" font-size="13" fill="#1e293b" class="m">00000000</text>
+<text x="60" y="331" font-size="13" fill="#065f46" font-weight="700" class="m">rip</text>
+<rect x="100" y="316" width="210" height="20" rx="4" fill="#fff" stroke="#a7f3d0" stroke-width="1.2"/>
+<text x="112" y="331" font-size="13" fill="#1e293b" class="m">00001005</text>
+<rect x="530" y="20" width="210" height="340" rx="10" fill="#fff" stroke="#2563eb" stroke-width="1.5"/>
+<path d="M530,54 V30 Q530,20 540,20 H730 Q740,20 740,30 V54 Z" fill="#2563eb"/>
+<text x="544" y="42" font-size="14" fill="#fff" font-weight="600">Memory</text>
+<text x="726" y="41.5" font-size="12" fill="#fff" text-anchor="end" opacity="0.9">RAM</text>
+<text x="548" y="90" font-size="12" fill="#64748b" class="m">0x1000</text>
+<rect x="620" y="72" width="100" height="28" rx="5" fill="#fff" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="670" y="91" font-size="13" fill="#1e293b" text-anchor="middle" class="m">b8</text>
+<text x="548" y="128" font-size="12" fill="#64748b" class="m">0x1001</text>
+<rect x="620" y="110" width="100" height="28" rx="5" fill="#fff" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="670" y="129" font-size="13" fill="#1e293b" text-anchor="middle" class="m">02</text>
+<text x="548" y="166" font-size="12" fill="#64748b" class="m">0x1002</text>
+<rect x="620" y="148" width="100" height="28" rx="5" fill="#fff" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="670" y="167" font-size="13" fill="#1e293b" text-anchor="middle" class="m">00</text>
+<text x="548" y="204" font-size="12" fill="#64748b" class="m">0x1003</text>
+<rect x="620" y="186" width="100" height="28" rx="5" fill="#fff" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="670" y="205" font-size="13" fill="#1e293b" text-anchor="middle" class="m">00</text>
+<text x="548" y="242" font-size="12" fill="#64748b" class="m">0x1004</text>
+<rect x="620" y="224" width="100" height="28" rx="5" fill="#fff" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="670" y="243" font-size="13" fill="#1e293b" text-anchor="middle" class="m">00</text>
+<text x="548" y="280" font-size="12" fill="#64748b" class="m">0x1005</text>
+<rect x="620" y="262" width="100" height="28" rx="5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.2"/>
+<text x="670" y="281" font-size="13" fill="#1e293b" text-anchor="middle" class="m">bb</text>
+<text x="548" y="318" font-size="12" fill="#64748b" class="m">0x1006</text>
+<rect x="620" y="300" width="100" height="28" rx="5" fill="#fff" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="670" y="319" font-size="13" fill="#1e293b" text-anchor="middle" class="m">03</text>
+<text x="635" y="346" font-size="16" fill="#94a3b8" text-anchor="middle">⋮</text>
+<rect x="368" y="92" width="144" height="200" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2" stroke-dasharray="5 5"/>
+<text x="440" y="314" font-size="13" fill="#64748b" font-weight="600" text-anchor="middle">the bus</text>
+<text x="440" y="330" font-size="11" fill="#64748b" text-anchor="middle">(wires between them)</text>
+<path d="M352,140 H524" fill="none" stroke="#ea580c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-orange)"/>
+<text x="440" y="128" font-size="13" fill="#9a3412" font-weight="700" text-anchor="middle">address</text>
+<text x="440" y="162" font-size="12" fill="#64748b" text-anchor="middle">“which box?”</text>
+<path d="M356,232 H524" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-blue)" marker-start="url(#a-blue)"/>
+<text x="440" y="220" font-size="13" fill="#1e40af" font-weight="700" text-anchor="middle">data</text>
+<text x="440" y="254" font-size="12" fill="#64748b" text-anchor="middle">the byte(s) in it,</text>
+<text x="440" y="270" font-size="12" fill="#64748b" text-anchor="middle">read or written</text>
+</svg>

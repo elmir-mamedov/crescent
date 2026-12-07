@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" width="760" height="420" font-family="Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="From source code to a runnable program: the compiler (tokenize, parse, optimize, generate code), then the assembler, then the linker"><title>From source code to a runnable program: the compiler (tokenize, parse, optimize, generate code), then the assembler, then the linker</title><defs><style>.m{font-family:'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace}</style><marker id="a-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9,5 L0,9.2 z" fill="#ea580c"/></marker><marker id="a-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.8 L9,5 L0,9.2 z" fill="#334155"/></marker></defs>
+<path d="M20,46 Q20,40 26,40 H156 L170,54 V154 Q170,160 164,160 H26 Q20,160 20,154 Z" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+<path d="M156,40 V54 H170" fill="none" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="32" y="62" font-size="13" fill="#5b21b6" font-weight="700">square.c</text>
+<text x="32" y="79" font-size="11" fill="#64748b">source code</text>
+<text x="32" y="102" font-size="12" fill="#1e293b" class="m">return x * x;</text>
+<rect x="200" y="20" width="540" height="190" rx="14" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>
+<text x="216" y="46" font-size="16" fill="#9a3412" font-weight="700">Compiler</text>
+<text x="300" y="46" font-size="12" fill="#64748b">e.g. gcc, clang, rustc</text>
+<rect x="216" y="64" width="118" height="128" rx="8" fill="#fff" stroke="#fed7aa" stroke-width="1.2"/>
+<text x="226" y="86" font-size="13" fill="#1e293b" font-weight="700">1 · Tokenize</text>
+<text x="226" y="110" font-size="12" fill="#64748b">split the text</text>
+<text x="226" y="127" font-size="12" fill="#64748b">into words:</text>
+<text x="226" y="144" font-size="11" fill="#64748b">return · x · * · x · ;</text>
+<path d="M335,128 H344" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-orange)"/>
+<rect x="346" y="64" width="118" height="128" rx="8" fill="#fff" stroke="#fed7aa" stroke-width="1.2"/>
+<text x="356" y="86" font-size="13" fill="#1e293b" font-weight="700">2 · Parse</text>
+<text x="356" y="110" font-size="12" fill="#64748b">build a tree</text>
+<text x="356" y="127" font-size="12" fill="#64748b">of what the</text>
+<text x="356" y="144" font-size="12" fill="#64748b">words mean</text>
+<path d="M465,128 H474" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-orange)"/>
+<rect x="476" y="64" width="118" height="128" rx="8" fill="#fff" stroke="#fed7aa" stroke-width="1.2"/>
+<text x="486" y="86" font-size="13" fill="#1e293b" font-weight="700">3 · Optimize</text>
+<text x="486" y="110" font-size="12" fill="#64748b">find a faster</text>
+<text x="486" y="127" font-size="12" fill="#64748b">way to do the</text>
+<text x="486" y="144" font-size="12" fill="#64748b">same thing</text>
+<path d="M595,128 H604" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-orange)"/>
+<rect x="606" y="64" width="118" height="128" rx="8" fill="#fff" stroke="#fed7aa" stroke-width="1.2"/>
+<text x="616" y="86" font-size="13" fill="#1e293b" font-weight="700">4 · Generate</text>
+<text x="616" y="110" font-size="12" fill="#64748b">choose real</text>
+<text x="616" y="127" font-size="12" fill="#64748b">instructions</text>
+<text x="616" y="144" font-size="12" fill="#64748b">and registers</text>
+<path d="M172,100 H194" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-slate)"/>
+<path d="M20,276 Q20,270 26,270 H156 L170,284 V374 Q170,380 164,380 H26 Q20,380 20,374 Z" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+<path d="M156,270 V284 H170" fill="none" stroke="#334155" stroke-width="1.5"/>
+<text x="32" y="292" font-size="13" fill="#1e293b" font-weight="700">square.s</text>
+<text x="32" y="309" font-size="11" fill="#64748b">assembly</text>
+<text x="32" y="332" font-size="12" fill="#1e293b" class="m">imul edi, edi</text>
+<text x="32" y="349" font-size="12" fill="#1e293b" class="m">mov eax, edi</text>
+<path d="M260,212 C260,250 95,230 95,264" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-slate)"/>
+<rect x="196" y="300" width="118" height="52" rx="26" fill="#ea580c"/>
+<text x="255" y="325" font-size="14" fill="#fff" font-weight="700" text-anchor="middle">assembler</text>
+<text x="255" y="341" font-size="11" fill="#fff" text-anchor="middle" opacity="0.9">text → bytes</text>
+<path d="M172,326 H190" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-slate)"/>
+<path d="M340,276 Q340,270 346,270 H476 L490,284 V374 Q490,380 484,380 H346 Q340,380 340,374 Z" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<path d="M476,270 V284 H490" fill="none" stroke="#2563eb" stroke-width="1.5"/>
+<text x="352" y="292" font-size="13" fill="#1e40af" font-weight="700">square.o</text>
+<text x="352" y="309" font-size="11" fill="#64748b">machine code</text>
+<text x="352" y="332" font-size="12" fill="#1e293b" class="m">0f af ff 89 f8</text>
+<text x="352" y="349" font-size="12" fill="#1e293b" class="m">c3</text>
+<path d="M316,326 H334" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-slate)"/>
+<rect x="516" y="300" width="96" height="52" rx="26" fill="#ea580c"/>
+<text x="564" y="325" font-size="14" fill="#fff" font-weight="700" text-anchor="middle">linker</text>
+<text x="564" y="341" font-size="11" fill="#fff" text-anchor="middle" opacity="0.9">joins pieces</text>
+<path d="M492,326 H510" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-slate)"/>
+<path d="M638,276 Q638,270 644,270 H726 L740,284 V374 Q740,380 734,380 H644 Q638,380 638,374 Z" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+<path d="M726,270 V284 H740" fill="none" stroke="#059669" stroke-width="1.5"/>
+<text x="650" y="292" font-size="13" fill="#065f46" font-weight="700">square</text>
+<text x="650" y="309" font-size="11" fill="#64748b">a program</text>
+<text x="650" y="332" font-size="12" fill="#1e293b" class="m">you can</text>
+<text x="650" y="349" font-size="12" fill="#1e293b" class="m">run it</text>
+<path d="M614,326 H632" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a-slate)"/>
+<text x="380" y="410" font-size="12" fill="#64748b" text-anchor="middle" font-style="italic">Typing “gcc square.c” runs all three tools for you, one after another.</text>
+</svg>
