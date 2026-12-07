@@ -1,8 +1,12 @@
-import { promises as fs } from "node:fs";
+import assert from "node:assert/strict";
+import { promises as fs, existsSync, readdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { parsePage } from "./frontmatter.js";
+import { extractSections } from "./markdown.js";
+import { parseNotes } from "./notes.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -69,4 +73,62 @@ export async function trySymlink(target: string, linkPath: string, kind: "file" 
     if (process.platform === "win32" && (err as NodeJS.ErrnoException).code === "EPERM") return false;
     throw err;
   }
+}
+
+/**
+ * Assert that the spaces in dir, which crescent ships (the sample KB in
+ * dev/seed/, the example space), hold together: every page has an id of its
+ * own, and every link, section anchor, image, label and note in them resolves.
+ */
+export function assertSpacesResolve(dir: string): void {
+  const pages = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .flatMap((space) =>
+      readdirSync(path.join(dir, space), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+        .map((entry) => {
+          const file = path.join(entry.parentPath, entry.name);
+          return { space, file, ...parsePage(readFileSync(file, "utf8"), file) };
+        })
+    );
+  const byId = new Map<string, (typeof pages)[number]>();
+  for (const page of pages) {
+    assert.ok(page.data.id, `${page.file} has no id`);
+    assert.ok(!byId.has(page.data.id!), `${page.file} reuses the id ${page.data.id}`);
+    byId.set(page.data.id!, page);
+  }
+
+  let links = 0;
+  let notes = 0;
+  for (const page of pages) {
+    for (const [, id, anchor] of page.body.matchAll(/\[\[id:([a-z0-9]+)(?:#([^\]|]+))?(?:\|[^\]]*)?\]\]/g)) {
+      links++;
+      const target = byId.get(id);
+      assert.ok(target, `${page.file} links to a missing page ${id}`);
+      if (anchor) {
+        const anchors = extractSections(target.body).map((section) => section.anchor);
+        assert.ok(anchors.includes(anchor), `${page.file} links to a missing section ${id}#${anchor}`);
+      }
+    }
+    for (const [, asset] of page.body.matchAll(/\]\((_assets\/[^\s)]+)/g)) {
+      assert.ok(existsSync(path.join(dir, page.space, asset)), `${page.file} shows a missing ${asset}`);
+    }
+    const palette = existsSync(path.join(dir, page.space, "_labels.json"))
+      ? JSON.parse(readFileSync(path.join(dir, page.space, "_labels.json"), "utf8")).labels.map(
+          (label: { name: string }) => label.name
+        )
+      : [];
+    for (const label of page.data.labels ?? []) {
+      assert.ok(palette.includes(label), `${page.file} has the label ${label}, which ${page.space} has no colour for`);
+    }
+    for (const note of parseNotes(page.body)) {
+      notes++;
+      assert.ok(!note.id.startsWith("@"), `a note in ${page.file} has no id`);
+      const below = page.body.slice(page.body.indexOf(`id=${note.id}`)).replace(/\s+/g, " ");
+      assert.ok(note.quote && below.includes(note.quote), `a note in ${page.file} quotes text that isn't on the page`);
+    }
+  }
+  assert.ok(links > 0 && notes > 0, "found no links or notes to check");
 }
