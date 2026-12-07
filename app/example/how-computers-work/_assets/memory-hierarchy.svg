@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 470" width="760" height="470" font-family="Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="The memory hierarchy as a pyramid: registers at the top, then L1, L2 and L3 cache, RAM, SSD and hard disk at the bottom. Each level down is bigger and slower. If reading a register took one second, L1 cache would take about 4 seconds, L2 about 12 seconds, L3 about a minute, RAM about 7 minutes, an SSD about 5 days and a hard disk over a year. Registers, cache and RAM forget their contents when the power goes off; SSDs and hard disks keep them."><title>The memory hierarchy: each level down is bigger, slower and cheaper per byte. If reading a register took one second, RAM would take about 7 minutes, an SSD about 5 days and a hard disk over a year.</title>
+<text x="380" y="22" font-size="15" fill="#1e293b" font-weight="700" text-anchor="middle">The memory hierarchy</text>
+<text x="380" y="41" font-size="12" fill="#64748b" text-anchor="middle">Each level down is bigger, slower and cheaper per byte than the one above it</text>
+<text x="388" y="63" font-size="12" fill="#334155" font-weight="600">Typical size</text>
+<text x="490" y="63" font-size="12" fill="#334155" font-weight="600">Time to read</text>
+<text x="600" y="63" font-size="12" fill="#334155" font-weight="600">If a register took 1 s</text>
+<line x1="24" y1="420" x2="24" y2="84" stroke="#94a3b8" stroke-width="1.5"/>
+<polygon points="24,72 18.5,86 29.5,86" fill="#94a3b8"/>
+<text x="14" y="246" font-size="11" fill="#64748b" text-anchor="middle" transform="rotate(-90 14 246)">faster · smaller · more expensive per byte</text>
+<polygon points="155,72 255,72 268.8,114 141.2,114" fill="#059669"/>
+<text x="205" y="91" font-size="13" fill="#fff" font-weight="700" text-anchor="middle">Registers</text>
+<text x="205" y="106" font-size="10.5" fill="#fff" fill-opacity="0.85" text-anchor="middle">in the core</text>
+<text x="388" y="98" font-size="13" fill="#1e293b">≈ 1 KB</text>
+<text x="490" y="98" font-size="13" fill="#1e293b">≈ 0.25 ns</text>
+<text x="600" y="99" font-size="16" fill="#065f46" font-weight="700">1 second</text>
+<polygon points="139.9,118 270.1,118 283.9,160 126.1,160" fill="#1d4ed8"/>
+<text x="205" y="137" font-size="13" fill="#fff" font-weight="700" text-anchor="middle">L1 cache</text>
+<text x="205" y="152" font-size="10.5" fill="#fff" fill-opacity="0.85" text-anchor="middle">SRAM</text>
+<text x="388" y="138" font-size="13" fill="#1e293b">32–128 KB</text>
+<text x="388" y="153" font-size="11" fill="#64748b">per core</text>
+<text x="490" y="144" font-size="13" fill="#1e293b">≈ 1 ns</text>
+<text x="600" y="145" font-size="16" fill="#1e40af" font-weight="700">≈ 4 seconds</text>
+<polygon points="124.8,164 285.2,164 299,206 111,206" fill="#2563eb"/>
+<text x="205" y="183" font-size="13" fill="#fff" font-weight="700" text-anchor="middle">L2 cache</text>
+<text x="205" y="198" font-size="10.5" fill="#fff" fill-opacity="0.85" text-anchor="middle">SRAM</text>
+<text x="388" y="184" font-size="13" fill="#1e293b">1–3 MB</text>
+<text x="388" y="199" font-size="11" fill="#64748b">per core</text>
+<text x="490" y="190" font-size="13" fill="#1e293b">≈ 3 ns</text>
+<text x="600" y="191" font-size="16" fill="#1e40af" font-weight="700">≈ 12 seconds</text>
+<polygon points="109.7,210 300.3,210 314.1,252 95.9,252" fill="#3b6fe0"/>
+<text x="205" y="229" font-size="13" fill="#fff" font-weight="700" text-anchor="middle">L3 cache</text>
+<text x="205" y="244" font-size="10.5" fill="#fff" fill-opacity="0.85" text-anchor="middle">SRAM</text>
+<text x="388" y="230" font-size="13" fill="#1e293b">10–100 MB</text>
+<text x="388" y="245" font-size="11" fill="#64748b">shared</text>
+<text x="490" y="236" font-size="13" fill="#1e293b">≈ 10–20 ns</text>
+<text x="600" y="237" font-size="16" fill="#1e40af" font-weight="700">≈ 1 minute</text>
+<polygon points="94.5,256 315.5,256 329.3,298 80.7,298" fill="#ea580c"/>
+<text x="205" y="275" font-size="13" fill="#fff" font-weight="700" text-anchor="middle">RAM</text>
+<text x="205" y="290" font-size="10.5" fill="#fff" fill-opacity="0.85" text-anchor="middle">DRAM</text>
+<text x="388" y="282" font-size="13" fill="#1e293b">8–64 GB</text>
+<text x="490" y="282" font-size="13" fill="#1e293b">≈ 100 ns</text>
+<text x="600" y="283" font-size="16" fill="#9a3412" font-weight="700">≈ 7 minutes</text>
+<line x1="40" y1="316" x2="744" y2="316" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 5"/>
+<text x="744" y="309" font-size="11" fill="#475569" text-anchor="end">▲ memory: forgets everything when the power goes off</text>
+<text x="744" y="330" font-size="11" fill="#475569" text-anchor="end">▼ storage: keeps its data with the power off</text>
+<polygon points="68.9,334 341.1,334 354.9,376 55.1,376" fill="#7c3aed"/>
+<text x="205" y="353" font-size="13" fill="#fff" font-weight="700" text-anchor="middle">SSD</text>
+<text x="205" y="368" font-size="10.5" fill="#fff" fill-opacity="0.85" text-anchor="middle">NAND flash</text>
+<text x="388" y="360" font-size="13" fill="#1e293b">0.5–4 TB</text>
+<text x="490" y="360" font-size="13" fill="#1e293b">≈ 0.1 ms</text>
+<text x="600" y="361" font-size="16" fill="#5b21b6" font-weight="700">≈ 5 days</text>
+<polygon points="53.8,380 356.2,380 370,422 40,422" fill="#475569"/>
+<text x="205" y="399" font-size="13" fill="#fff" font-weight="700" text-anchor="middle">Hard disk</text>
+<text x="205" y="414" font-size="10.5" fill="#fff" fill-opacity="0.85" text-anchor="middle">magnetic platters</text>
+<text x="388" y="406" font-size="13" fill="#1e293b">2–30 TB</text>
+<text x="490" y="406" font-size="13" fill="#1e293b">≈ 10 ms</text>
+<text x="600" y="407" font-size="16" fill="#334155" font-weight="700">over a year</text>
+<text x="380" y="452" font-size="11" fill="#64748b" text-anchor="middle" font-style="italic">Rough figures for a desktop PC around 2025, scaled so one 4 GHz clock tick (0.25 ns) lasts one second. Real chips vary.</text>
+</svg>

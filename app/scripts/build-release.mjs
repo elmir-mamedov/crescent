@@ -9,7 +9,7 @@
 //
 // The zip needs nothing but Node to run: the server and the MCP server are
 // each bundled into one file, laid out so the paths the server resolves from
-// its entry's folder (../public, ../node_modules/mermaid/dist,
+// its entry's folder (../public, ../example, ../node_modules/mermaid/dist,
 // ../node_modules/katex/dist, ../node_modules/@elmir-mamedov/feedback/dist,
 // ../../.env) resolve unchanged.
 //
@@ -63,6 +63,8 @@ const mcp = await build({
 
 const copy = (from, to) => fs.cpSync(from, path.join(out, to), { recursive: true });
 copy(path.join(appDir, "public"), "public");
+// The space a new install starts with (src/example-space.ts).
+copy(path.join(appDir, "example"), "example");
 // The only Mermaid file the viewer serves (views/diagrams.ts loads /_vendor/mermaid/mermaid.min.js).
 copy(
   path.join(appDir, "node_modules", "mermaid", "dist", "mermaid.min.js"),

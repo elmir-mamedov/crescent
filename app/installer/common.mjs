@@ -58,6 +58,24 @@ export function paths(home = kb25Home()) {
 }
 
 /**
+ * Ask for the example space in a knowledge base setup has just made: the
+ * server adds it as it starts, and removes this marker (src/example-space.ts,
+ * whose EXAMPLE_MARKER is this path). Without the example the KB still opens,
+ * so a failure here never fails the install.
+ */
+export function requestExampleSpace(kbDir) {
+  try {
+    fs.mkdirSync(path.join(kbDir, ".kb25"), { recursive: true });
+    fs.writeFileSync(
+      path.join(kbDir, ".kb25", "add-example"),
+      "Left by the installer: crescent adds its example space here as it starts, then deletes this file.\n"
+    );
+  } catch {
+    // An empty knowledge base, then.
+  }
+}
+
+/**
  * Record an update from `from` to `to` in `file`, for the new version's pages
  * to say what it brought. On top of an update whose card is still unclosed,
  * the earlier `from` stays, so those pages name every release since. Only that

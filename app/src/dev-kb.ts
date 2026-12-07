@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readEnvFile } from "./env-file.js";
+import { copySpaces } from "./example-space.js";
 import { makeGit } from "./git.js";
 
 /** The sample spaces, as they are copied into a fresh development KB. */
@@ -88,31 +89,10 @@ export async function resetDevKb(kbDir: string, options: ResetOptions = {}): Pro
     fs.rmSync(kbDir, { recursive: true, force: true });
   }
 
-  fs.cpSync(SEED_DIR, kbDir, { recursive: true, filter: (source) => path.basename(source) !== ".DS_Store" });
   fs.mkdirSync(path.join(kbDir, ".kb25"), { recursive: true });
   fs.writeFileSync(
     path.join(kbDir, MARKER),
     "A sample KB made by `npm run dev:reset`, which may delete this folder and make it again.\n"
   );
-
-  const git = makeGit(kbDir);
-  const spaces = fs
-    .readdirSync(kbDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !/^[._]/.test(entry.name))
-    .map((entry) => entry.name)
-    .sort();
-  for (const space of spaces) {
-    const files = filesUnder(path.join(kbDir, space));
-    await git.initSpaceRepo(space);
-    await git.commitFiles(files, `Add the sample ${space} space`);
-  }
-  return spaces;
-}
-
-/** Every file under dir, at any depth. */
-function filesUnder(dir: string): string[] {
-  return fs
-    .readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name));
+  return copySpaces(SEED_DIR, kbDir, makeGit(kbDir), (space) => `Add the sample ${space} space`);
 }

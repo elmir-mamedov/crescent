@@ -26,6 +26,7 @@ Outside `app/src/` are:
 - `app/installer/` and `app/shell/`: the installer and the native window;
 - `app/scripts/`: the release build and the dev app;
 - `app/dev/seed/`: the sample KB;
+- `app/example/`: the space a new install starts with (`src/example-space.ts`);
 - `app/licenses/` and `.github/workflows/`;
 - `relay/`: the old feedback Worker, which nothing new builds on.
 

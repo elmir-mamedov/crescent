@@ -1,0 +1,95 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:var(--kb-fg);font-family:var(--kb-font);font-size:14px}
+.wrap{padding:4px 2px 8px}
+.hint{color:var(--kb-muted);font-size:12.5px;margin:0 0 10px}
+.bits{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.bit{display:flex;flex-direction:column;align-items:center;gap:4px}
+.bit button{width:100%;aspect-ratio:1/1.15;max-height:64px;border-radius:8px;border:1.5px solid var(--kb-line);background:transparent;color:var(--kb-muted);font-family:var(--kb-mono);font-size:22px;cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
+.bit button:active{transform:scale(.94)}
+.bit button.on{background:var(--kb-accent);border-color:var(--kb-accent);color:var(--kb-on-accent);font-weight:700}
+.bit button.flash{outline:3px solid var(--kb-orange);outline-offset:1px}
+.pv{font-family:var(--kb-mono);font-size:12px;color:var(--kb-muted)}
+.pv.on{color:var(--kb-fg);font-weight:700}
+.idx{font-size:10.5px;color:var(--kb-muted)}
+.controls{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.controls button{font-family:var(--kb-font);font-size:13px;padding:6px 10px;border-radius:7px;border:1px solid var(--kb-line);background:var(--kb-surface);color:var(--kb-fg);cursor:pointer}
+.controls button:hover{border-color:var(--kb-accent)}
+.controls .sep{width:1px;background:var(--kb-line);margin:0 2px}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.card{border:1px solid var(--kb-line);background:var(--kb-surface);border-radius:10px;padding:9px 11px;min-height:74px}
+.card .lab{font-size:11.5px;color:var(--kb-muted);margin-bottom:4px}
+.card .val{font-family:var(--kb-mono);font-size:22px;font-weight:700;line-height:1.2;word-break:break-all}
+.card .sub{font-size:11.5px;color:var(--kb-muted);margin-top:3px;font-family:var(--kb-mono)}
+.card .sub.txt{font-family:var(--kb-font)}
+.shade{display:flex;align-items:center;gap:10px}
+.sw{width:38px;height:38px;border-radius:7px;border:1px solid var(--kb-line);position:relative;overflow:hidden}
+.sw i{position:absolute;inset:0;background:var(--kb-fg)}
+.note{margin-top:10px;font-size:12.5px;min-height:18px;color:var(--kb-muted)}
+.note.warn{color:var(--kb-orange);font-weight:600}
+</style></head><body><div class="wrap">
+<p class="hint">Click the bits to flip them. Everything below is the same 8 bits, read in different ways.</p>
+<div class="bits" id="bits"></div>
+<div class="controls">
+  <button id="inc" title="Add one">+1</button>
+  <button id="dbl" title="Shift every bit one place to the left">×2 (shift left)</button>
+  <button id="clr">Clear</button>
+  <span class="sep"></span>
+  <button data-v="65">A</button>
+  <button data-v="97">a</button>
+  <button data-v="42">42</button>
+  <button data-v="255">255</button>
+</div>
+<div class="out">
+  <div class="card"><div class="lab">as a number</div><div class="val" id="dec"></div><div class="sub" id="sum"></div></div>
+  <div class="card"><div class="lab">in hexadecimal</div><div class="val" id="hex"></div><div class="sub" id="nib"></div></div>
+  <div class="card"><div class="lab">as a letter (ASCII)</div><div class="val" id="chr"></div><div class="sub txt" id="chrn"></div></div>
+  <div class="card"><div class="lab">as a shade</div><div class="shade"><div class="sw"><i id="ink"></i></div><div class="sub" id="pct"></div></div></div>
+</div>
+<div class="note" id="note"></div>
+</div>
+<script>
+let v = 65;
+const bitsEl = document.getElementById('bits');
+const btns = [], pvs = [];
+for (let i = 7; i >= 0; i--) {
+  const d = document.createElement('div'); d.className = 'bit';
+  const idx = document.createElement('div'); idx.className = 'idx'; idx.textContent = 'bit ' + i;
+  const b = document.createElement('button'); b.setAttribute('aria-label', 'bit ' + i);
+  b.onclick = () => { set(v ^ (1 << i), ''); };
+  const pv = document.createElement('div'); pv.className = 'pv'; pv.textContent = 1 << i;
+  d.append(idx, b, pv); bitsEl.append(d); btns[i] = b; pvs[i] = pv;
+}
+const names = {0:'NUL: “nothing here”',9:'tab',10:'newline',13:'carriage return',27:'escape',32:'space',127:'DEL: “delete”'};
+function set(nv, msg) {
+  const old = v; v = nv & 255;
+  for (let i = 0; i < 8; i++) {
+    const on = (v >> i) & 1;
+    btns[i].textContent = on; btns[i].classList.toggle('on', !!on); pvs[i].classList.toggle('on', !!on);
+    if (((old ^ v) >> i) & 1) { btns[i].classList.remove('flash'); void btns[i].offsetWidth; btns[i].classList.add('flash'); setTimeout(() => btns[i].classList.remove('flash'), 350); }
+  }
+  document.getElementById('dec').textContent = v;
+  const parts = []; for (let i = 7; i >= 0; i--) if ((v >> i) & 1) parts.push(1 << i);
+  document.getElementById('sum').textContent = parts.length ? (parts.length > 1 ? parts.join(' + ') + ' = ' + v : 'just ' + v) : 'no bits on';
+  const h = v.toString(16).padStart(2, '0');
+  document.getElementById('hex').textContent = '0x' + h;
+  const bin = v.toString(2).padStart(8, '0');
+  document.getElementById('nib').textContent = bin.slice(0, 4) + '→' + h[0] + ' · ' + bin.slice(4) + '→' + h[1];
+  let c, n;
+  if (v > 32 && v < 127) { c = String.fromCharCode(v); n = (v >= 65 && v <= 90) || (v >= 97 && v <= 122) ? 'flip bit 5 to change its case' : 'a printable character'; }
+  else if (names[v] !== undefined) { c = v === 32 ? '␣' : '·'; n = names[v]; }
+  else if (v < 32) { c = '·'; n = 'an invisible control code'; }
+  else { c = '—'; n = 'beyond ASCII; other systems (like UTF-8) give these bytes meaning'; }
+  document.getElementById('chr').textContent = c; document.getElementById('chrn').textContent = n;
+  document.getElementById('ink').style.opacity = (v / 255).toFixed(3);
+  document.getElementById('pct').textContent = Math.round(v / 255 * 100) + '% ink';
+  const note = document.getElementById('note');
+  note.textContent = msg || ''; note.className = 'note' + (msg && msg.startsWith('Overflow') ? ' warn' : '');
+}
+document.getElementById('inc').onclick = () => set(v + 1, v === 255 ? 'Overflow! 255 + 1 needs a 9th bit, and a byte has only 8. It wrapped around to 0.' : 'Adding one: starting from the right, each 1 becomes 0 until the first 0, which becomes 1. Just like 199 + 1 = 200.');
+document.getElementById('dbl').onclick = () => set(v << 1, v & 128 ? 'Overflow! Bit 7 was pushed out of the byte, so the result is ' + ((v << 1) & 255) + ', not ' + (v << 1) + '.' : 'Every bit moved one place left, so every bit is now worth twice as much: the number doubled.');
+document.getElementById('clr').onclick = () => set(0, '');
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => set(+b.dataset.v, ''));
+set(65, '');
+</script></body></html>

@@ -28,6 +28,7 @@ import { makeChatStore } from "./chat-store.js";
 import { DEFAULT_RELEASES_URL, findInstall, makeUpdater } from "./update.js";
 import { makePageCounter, makeTelemetry, telemetryLocation } from "./telemetry.js";
 import { installedKbDir, sameDir } from "./dev-kb.js";
+import { addExampleSpace } from "./example-space.js";
 import { configureViews } from "./views.js";
 import { registerArchiveRoutes } from "./server/archive.js";
 import { registerAuth } from "./server/auth.js";
@@ -148,6 +149,14 @@ const git: typeof kbGit = {
     return kbGit.commitMovedPaths(fsPaths, message);
   },
 };
+// A knowledge base the installer has just made starts with the example space,
+// which it asks for (example-space.ts). Without it, crescent opens all the same.
+try {
+  const added = await addExampleSpace(KB_DIR, kbGit);
+  if (added?.length) log.info(`added the example space: ${added.join(", ")}`);
+} catch (error) {
+  log.warn(`couldn't add the example space: ${error instanceof Error ? error.message : String(error)}`);
+}
 // Where the usage statistics' answer is kept and reports go (telemetry.ts),
 // and what counts the pages opened here and saved in the editor, once the
 // person has said yes to them.

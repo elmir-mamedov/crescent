@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DRAM cells leaking and being refreshed</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--kb-font);color:var(--kb-fg);background:transparent;font-size:14px;line-height:1.45}
+.w{padding:10px 4px}
+.mono{font-family:var(--kb-mono)}
+.info{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}
+.info .l{color:var(--kb-muted)}
+.bad{color:var(--kb-red);font-weight:700}
+.cells{position:relative;display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin:12px 0 8px;padding:8px;border:1px solid var(--kb-line);border-radius:8px;transition:box-shadow .25s}
+.cells.flash{box-shadow:0 0 0 3px var(--kb-accent)}
+.col{display:flex;flex-direction:column}
+.cap{position:relative;height:110px;border:2px solid var(--kb-muted);border-top:none;border-radius:0 0 6px 6px;overflow:hidden}
+.fill{position:absolute;left:0;right:0;bottom:0;background:var(--kb-blue)}
+.fill.lost{background:var(--kb-red)}
+.thr{position:absolute;left:4px;right:4px;top:62px;border-top:2px dashed var(--kb-fg);opacity:.5;pointer-events:none}
+.bit{text-align:center;font-size:15px;margin-top:4px}
+.prog{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--kb-muted)}
+.track{flex:1;height:6px;border-radius:3px;background:var(--kb-line);overflow:hidden}
+.track div{height:100%;width:0;background:var(--kb-accent)}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+button{font:inherit;font-size:13px;padding:5px 10px;border-radius:6px;border:1px solid var(--kb-line);background:var(--kb-surface);color:var(--kb-fg);cursor:pointer}
+button.on{background:var(--kb-accent);color:var(--kb-on-accent);border-color:var(--kb-accent)}
+.msg{min-height:4.4em;font-size:13px;margin:8px 0 0}
+.note{font-size:12px;color:var(--kb-muted);margin:8px 0 0}
+</style></head><body><div class="w">
+<div class="info">
+<span class="l">Written:</span><span><span class="mono">0101 1010</span> = 0x5A = 'Z'</span>
+<span class="l">Reads as:</span><span><span class="mono" id="rbits"></span> = <span id="rval"></span></span>
+</div>
+<div class="cells" id="cells"></div>
+<div class="prog"><span id="plabel">next refresh</span><div class="track"><div id="pbar"></div></div><span class="mono" id="time"></span></div>
+<p class="msg" id="msg"></p>
+<div class="row"><button id="ref" class="on">Refresh: on</button><button id="wr">Write 'Z' again</button></div>
+<p class="note">Each bar is one cell's capacitor, filled to show its charge. Above the dashed threshold a cell reads as 1, below it as 0. Time runs about 30 times slower than in a real chip, and the leak rates are illustrative: real cells vary, and most hold their charge far longer than the 64 ms between refreshes.</p>
+</div>
+<script>
+const BYTE=0x5A,TAU=[200,150,200,230,120,200,190,200],SPEED=0.03,PERIOD=64,THR=0.5;
+const stored=[0,1,2,3,4,5,6,7].map(k=>(BYTE>>(7-k))&1);
+const $=id=>document.getElementById(id),cells=$('cells');
+cells.innerHTML='<div class="thr"></div>'+stored.map((b,k)=>'<div class="col"><div class="cap"><div class="fill" id="f'+k+'"></div></div><div class="bit mono" id="b'+k+'"></div></div>').join('');
+let q,t,lastRef,refreshOn=true,prev=null,flashUntil=0,lastMsg='';
+function write(){q=stored.slice();t=0;lastRef=0;}
+function desc(v){return '0x'+v.toString(16).toUpperCase().padStart(2,'0')+(v>=32&&v<127?" = '"+String.fromCharCode(v)+"'":' (not a printable character)');}
+function frame(now){
+ if(prev===null)prev=now;
+ const dt=Math.min(100,now-prev)*SPEED;prev=now;t+=dt;
+ for(let k=0;k<8;k++)q[k]*=Math.exp(-dt/TAU[k]);
+ if(refreshOn&&t-lastRef>=PERIOD){lastRef=t;q=q.map(x=>x>THR?1:0);flashUntil=now+350;}
+ render(now);requestAnimationFrame(frame);
+}
+function render(now){
+ const read=q.map(x=>x>THR?1:0);
+ for(let k=0;k<8;k++){
+  const f=$('f'+k),b=$('b'+k);
+  f.style.height=(q[k]*100).toFixed(1)+'%';
+  f.className='fill'+(stored[k]&&!read[k]?' lost':'');
+  b.textContent=read[k];b.className='bit mono'+(read[k]!==stored[k]?' bad':'');
+ }
+ $('rbits').innerHTML=read.map((r,k)=>(k===4?' ':'')+(r!==stored[k]?'<span class="bad">'+r+'</span>':r)).join('');
+ $('rval').textContent=desc(read.reduce((a,b)=>a*2+b,0));
+ $('time').textContent=Math.floor(t)+' ms';
+ cells.classList.toggle('flash',now<flashUntil);
+ $('plabel').textContent=refreshOn?'next refresh':'refresh off';
+ $('pbar').style.width=refreshOn?Math.min(100,(t-lastRef)/PERIOD*100)+'%':'0';
+ const lost=read.some((r,k)=>r!==stored[k]),all=stored.every((s,k)=>!s||!read[k]);
+ let m;
+ if(all)m='Every 1 has leaked away and the byte now reads as 0x00. This is what happens to all of RAM when the power goes off and the refreshing stops.';
+ else if(lost)m='A 1 has leaked below the threshold and now reads as 0, so the byte has changed. Switching the refresh back on would not undo it: a refresh writes back whatever it reads.';
+ else if(refreshOn)m='Every 64 ms the memory reads each cell and writes it back at full strength, so no 1 ever sinks below the threshold. Try switching the refresh off.';
+ else m='The refresh is off, and the charges keep leaking…';
+ if(m!==lastMsg){$('msg').textContent=m;lastMsg=m;}
+}
+$('ref').addEventListener('click',()=>{refreshOn=!refreshOn;if(refreshOn)lastRef=t;$('ref').textContent='Refresh: '+(refreshOn?'on':'off');$('ref').classList.toggle('on',refreshOn);});
+$('wr').addEventListener('click',write);
+write();requestAnimationFrame(frame);
+</script>
+</body></html>
