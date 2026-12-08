@@ -1077,10 +1077,10 @@ test("a note's [[id:…#anchor]] link keeps the section it points at", () => {
   ]);
 });
 
-test("a note's Markdown link and bare URL both become link segments", () => {
+test("a note's Markdown link and <autolink> both become link segments", () => {
   const segments = noteSegments(
     noteRenderer(),
-    "[rejected](https://example.test/browse/FDT-130) — see https://example.test/docs"
+    "[rejected](https://example.test/browse/FDT-130) — see <https://example.test/docs>"
   );
   assert.deepEqual(segments, [
     { text: "rejected", href: "https://example.test/browse/FDT-130" },
@@ -1166,6 +1166,24 @@ test("an image shown as a link has its text and address escaped", () => {
   assert.doesNotMatch(html, /<img/);
   assert.doesNotMatch(html, /<b>/);
   assert.doesNotMatch(html, /" ?onerror=/);
+});
+
+test("feedback #134: bare text never becomes a link, however much it looks like an address", () => {
+  const html = render(
+    "| deal.id | organization.name |\n|---|---|\n| 1 | Alfa |\n\n" +
+      "See README.md, setup.py, example.com, www.example.com, https://example.com/docs and someone@example.com."
+  );
+  assert.doesNotMatch(html, /<a /);
+  assert.match(html, /<th>deal\.id<\/th>/);
+  assert.match(html, /<th>organization\.name<\/th>/);
+  assert.match(html, /https:\/\/example\.com\/docs and someone@example\.com\./);
+});
+
+test("a link written as one, [text](url) or <url>, is still a link", () => {
+  const html = render("[The docs](https://example.com/docs), <https://example.org> and <someone@example.com>.");
+  assert.match(html, /<a href="https:\/\/example\.com\/docs">The docs<\/a>/);
+  assert.match(html, /<a href="https:\/\/example\.org">https:\/\/example\.org<\/a>/);
+  assert.match(html, /<a href="mailto:someone@example\.com">someone@example\.com<\/a>/);
 });
 
 test("plainText reads a body as its words, with no Markdown left in them", () => {

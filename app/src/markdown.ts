@@ -1508,7 +1508,12 @@ export function createRenderer(
 ): MarkdownIt {
   const md = new MarkdownIt({
     html: false, // don't allow raw HTML from content for safety
-    linkify: true,
+    // Only a link written as one, `[text](url)` or `<url>`, is a link. Bare
+    // text never becomes one: markdown-it's linkify turned any word.word whose
+    // ending is a top-level domain into a link to that site, and in a
+    // knowledge base those are columns (`deal.id`, `organization.name`) and
+    // files (`README.md`, `setup.py`) (feedback #134).
+    linkify: false,
     typographer: true,
     highlight(code, lang) {
       if (lang && hljs.getLanguage(lang)) {
@@ -1820,7 +1825,7 @@ export interface RenderedNote extends Note {
  * write anything into. That rules out shipping rendered HTML, so the parsing
  * happens here and only the pieces travel: the same inline pass the prose gets —
  * which is what resolves `[[id:…]]` to the page's live slug, a `[text](url)`
- * link to its target and a bare URL to a link at all — flattened to the one
+ * link to its target and an `<https://…>` autolink to a link — flattened to the one
  * thing a card needs. Emphasis and code spans survive as their own text; a
  * popover is not the place to reproduce the page's typography.
  *
