@@ -52,5 +52,6 @@ Then give the maintainer the merged pull request's link.
 
 From the main checkout:
 
-1. If you ran `npm run app:install` in your worktree, run it again. Otherwise crescent dev would start the server of a folder that is gone.
-2. Run `git worktree remove <worktree>` and `git branch -D <branch>`.
+1. Run `npm run uat:update` from `app/`. It fast-forwards the main checkout to the `main` you just merged into, and runs `npm install` when the lockfile changed. crescent UAT, the maintainer's everyday crescent, runs the main checkout, and nothing else brings it up to date.
+2. If you ran `npm run app:install` in your worktree, run it again. Otherwise crescent dev would start the server of a folder that is gone.
+3. Run `git worktree remove <worktree>` and `git branch -D <branch>`.
