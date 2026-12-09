@@ -70,6 +70,7 @@ Run these from `app/`:
 - `npm run typecheck` runs `tsc --noEmit`, the primary check.
 - `npm test` runs the tests.
 - `npm run app:install` installs `~/Applications/crescent dev.app` (macOS). It is crescent's window on whatever answers on port 4000. With nothing there, it starts a server from the checkout it was installed from, which picks up a change only once the power button has stopped it. Its own name and bundle id keep it apart from an installed `crescent.app`.
+- `npm run uat:install` installs `~/Applications/crescent UAT.app` (macOS), the maintainer's everyday crescent. It runs the main checkout on the installed copy's KB, and switches the `crescent` connector to main too. Its port, 25251, is never a dev server's. `npm run uat:update` fast-forwards the main checkout (`ship-change` runs it after a merge), and `scripts/uat.mjs` says more.
 - `npm run build:shell` builds the native windows (`app/shell/AGENTS.md`), and `npm run build:release` builds `dist/kb25.zip` (the `release` skill).
 
 TypeScript runs directly through `tsx`, with no build step. Only a release bundles, turning `src/server.ts` and `src/mcp.ts` into single files.
