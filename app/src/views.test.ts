@@ -17,6 +17,7 @@ import {
   updateGateLayout,
   DIAGRAM_MODEL,
   FIND_MODEL,
+  findHash,
   TAB_MODEL,
   type AllSpacesDashboardsView,
   type ArchiveView,
@@ -3079,18 +3080,35 @@ interface FindKey {
   stopPropagation(): void;
 }
 
-/** A page's FIND_SCRIPT run on fakes: its bar, a way to open it, and Esc pressed at an element. */
-function findPage() {
+/**
+ * A page's FIND_SCRIPT run on fakes: its bar, a way to open it, and Esc pressed
+ * at an element. `hash` is the address's fragment as the page loads.
+ */
+function findPage(hash = "") {
   const script = [...layout(pageView()).matchAll(/<script>([\s\S]*?)<\/script>/g)]
     .map((m) => m[1])
     .find((s) => s.includes("window.kb25Find = "));
   assert.ok(script, "the page carries the find script");
   const bar = new FindElement();
+  // Hidden until opened, as FIND_BAR draws it.
+  bar.hidden = true;
+  const input = new FindElement("input", "text");
+  bar.querySelector = (selector?: string) => (selector === "[data-find-input]" ? input : new FindElement());
+  const location = { hash, pathname: "/kb25/page", search: "" };
+  const replaced: string[] = [];
+  const history = {
+    state: null,
+    replaceState(_state: unknown, _title: string, url: string) {
+      replaced.push(url);
+      location.hash = "";
+    },
+  };
   const modal = { open: false };
   const windowListeners = new Map<string, (event: FindKey) => void>();
   const win: Record<string, unknown> = {
     CSS: { highlights: new Map() },
     getSelection: () => null,
+    setTimeout: () => 0,
     addEventListener: (type: string, fn: (event: FindKey) => void) => windowListeners.set(type, fn),
   };
   const doc = {
@@ -3101,6 +3119,7 @@ function findPage() {
       selector === "[data-find]" ? bar : selector === "dialog:modal" && modal.open ? new FindElement("dialog") : null,
     querySelectorAll: () => [],
     addEventListener: () => {},
+    readyState: "complete",
   };
   class Highlight {
     priority = 0;
@@ -3116,6 +3135,8 @@ function findPage() {
     "MutationObserver",
     "sessionStorage",
     "Element",
+    "location",
+    "history",
     script
   )(
     win,
@@ -3127,7 +3148,9 @@ function findPage() {
       observe(): void {}
     },
     { getItem: () => "", setItem: () => {} },
-    FindElement
+    FindElement,
+    location,
+    history
   );
   const key = (): FindKey => ({
     key: "Escape",
@@ -3141,6 +3164,9 @@ function findPage() {
   });
   return {
     bar,
+    input,
+    location,
+    replaced,
     modal,
     open: () => (win.kb25Find as (action: string) => boolean)("open"),
     /** Esc pressed at an element, after what listens before the window has had it. */
@@ -3195,6 +3221,36 @@ test("feedback #114: the chat drawer and a note keep the Esc that closes them fr
   const html = layout(pageView());
   assert.match(html, /if \(event\.key !== "Escape"\) return;\s*\/\/[^\n]*\n\s*event\.preventDefault\(\);\s*if \(!history\.hidden\)/);
   assert.match(html, /if \(popover \|\| composer\) event\.preventDefault\(\);\s*closePopover\(\);/);
+});
+
+test("a page opened from a search result opens the find bar on what was searched for", () => {
+  const page = findPage("#find=spin%20%C3%A9tat");
+  assert.equal(page.bar.hidden, false);
+  assert.equal(page.input.value, "spin état");
+  // The fragment comes off at once, so a reload or a copied link is the page itself.
+  assert.deepEqual(page.replaced, ["/kb25/page"]);
+  assert.equal(page.location.hash, "");
+
+  // Nothing searched for: the fragment still goes, and the bar stays shut.
+  const empty = findPage("#find=");
+  assert.equal(empty.bar.hidden, true);
+  assert.deepEqual(empty.replaced, ["/kb25/page"]);
+
+  // Words the sidebar found apart are tried one at a time (a backslash lost
+  // in the template would split on the letter s).
+  assert.match(layout(pageView()), /wanted\.split\(\/\\s\+\/\)/);
+
+  // A section link, or none, is not the find bar's.
+  for (const hash of ["", "#measurement", "#note-n1"]) {
+    const other = findPage(hash);
+    assert.equal(other.bar.hidden, true, hash);
+    assert.deepEqual(other.replaced, [], hash);
+  }
+});
+
+test("findHash sends what was searched for, trimmed and encoded", () => {
+  assert.equal(findHash(" spin up "), "#find=spin%20up");
+  assert.equal(findHash("a&b #c"), "#find=a%26b%20%23c");
 });
 
 test("views with no page to read leave Cmd/Ctrl+F alone", () => {
@@ -4323,7 +4379,7 @@ test("feedback #68: a page opened by a link to a section shows first at that sec
   // Opened by a link (or into a new tab) at a section, but not at a note,
   // which NOTES_SCRIPT opens where it is; Back, Forward and a reload keep the
   // browser's own restore.
-  assert.match(tabs, /const toSection = navType\(\) === "navigate" && location\.hash\.length > 1 && !\/\^#note-\/\.test\(location\.hash\);/);
+  assert.match(tabs, /const toSection = navType\(\) === "navigate" && location\.hash\.length > 1 && !\/\^#\(note-\|find=\)\/\.test\(location\.hash\);/);
   // Out of sight like a page put back where it was read, then taken to the
   // section the way the browser would take it: below the tab strip and the
   // heading's margin, both of which scrollIntoView honours.
