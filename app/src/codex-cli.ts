@@ -17,14 +17,18 @@
  * held until then: followed by a tool call, it goes to the activity line;
  * left when the turn ends, it is the reply.
  */
-import { promises as fs } from "node:fs";
+import { promises as fs, type Dirent } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   checkProgram,
   findProgram,
   isEffortName,
   isModelName,
+  isPlainFolder,
+  isSessionId,
   programCandidates,
+  removePlain,
   runQuiet,
   runToEnd,
   startProcessTurn,
@@ -255,6 +259,47 @@ function contentText(content: unknown): string {
     .join("\n");
 }
 
+/**
+ * Codex's own folder: `CODEX_HOME`, else `~/.codex`. A relative one is taken
+ * from `cwd`, where a turn runs, as Codex takes it.
+ */
+export function codexHome(cwd: string, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
+  return path.resolve(cwd, env.CODEX_HOME || path.join(home, ".codex"));
+}
+
+/** The session a Codex log is of, from its name, `rollout-<time>-<session>.jsonl`. */
+const ROLLOUT = /^rollout-.+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+
+/**
+ * Delete Codex's logs of sessions `ids`. Codex files each under
+ * `<home>/sessions/<yyyy>/<mm>/<dd>/`, by the day it started (0.157.0), so
+ * every folder in `sessions` is looked through, none reached by a link.
+ */
+export async function forgetCodexSessions(ids: readonly string[], home: string): Promise<void> {
+  const sessions = new Set(ids.filter(isSessionId).map((id) => id.toLowerCase()));
+  const root = path.join(home, "sessions");
+  if (sessions.size === 0 || !(await isPlainFolder(root))) return;
+  const look = async (folder: string, depth: number): Promise<void> => {
+    let entries: Dirent[];
+    try {
+      entries = await fs.readdir(folder, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const at = path.join(folder, entry.name);
+      // A Dirent describes the entry itself: a link is neither a folder nor a file.
+      if (entry.isDirectory()) {
+        if (depth < 4) await look(at, depth + 1);
+      } else if (entry.isFile()) {
+        const session = ROLLOUT.exec(entry.name)?.[1].toLowerCase();
+        if (session && sessions.has(session)) await removePlain(at);
+      }
+    }
+  };
+  await look(root, 1);
+}
+
 export const codexEngine: Engine = {
   id: "codex",
   name: "Codex",
@@ -295,4 +340,7 @@ export const codexEngine: Engine = {
   // `-i` splits its value at commas, and drops the pieces without a word.
   canShow: (file) => !file.includes(","),
   lostSession: (stderr) => /no rollout found/i.test(stderr),
+  async forget(ids, dir, env = process.env) {
+    await forgetCodexSessions(ids, codexHome(path.join(dir, "codex"), env)).catch(() => {});
+  },
 };

@@ -6,20 +6,23 @@ import path from "node:path";
 import type { AgentEvent } from "./agent-cli.js";
 import {
   claudeCandidates,
+  claudeConfigDir,
   claudeReader,
   claudeEngine,
   findClaude,
+  forgetClaudeSessions,
   mcpConfig,
   modelsArgs,
   MODELS_REQUEST,
   parseAuthStatus,
   parseClaudeModels,
+  projectFolderName,
   readFields,
   startTurn,
   turnArgs,
   turnInput,
 } from "./claude-cli.js";
-import { makeTempKb } from "./test-helpers.js";
+import { makeTempKb, pathExists, trySymlink } from "./test-helpers.js";
 
 const FILES = { mcpConfig: "/kb/.kb25/chat/mcp.json", systemPrompt: "/kb/.kb25/chat/prompt.md" };
 
@@ -454,6 +457,68 @@ test("the engine writes the MCP config and prompt, and runs from its own empty f
     assert.equal(await fs.readFile(value("--append-system-prompt-file"), "utf8"), "Be brief.");
     assert.match(await fs.readFile(value("--mcp-config"), "utf8"), /"KB25_COMMIT_VIA": "chat"/);
     assert.equal(value("--session-id"), "s-1");
+  } finally {
+    await kb.cleanup();
+  }
+});
+
+test("Claude Code's folder is CLAUDE_CONFIG_DIR, else ~/.claude", () => {
+  const cwd = path.resolve("/tmp/kb25-chat-1/claude");
+  assert.equal(claudeConfigDir(cwd, {}, path.resolve("/home/ada")), path.resolve("/home/ada/.claude"));
+  assert.equal(claudeConfigDir(cwd, { CLAUDE_CONFIG_DIR: path.resolve("/cfg") }, "/home/ada"), path.resolve("/cfg"));
+});
+
+test("a working folder's sessions are in a folder named after its path, every other character a dash", () => {
+  assert.equal(
+    projectFolderName("/private/var/folders/d9/6l7q_f6n5/T/kb25-chat-178b077b286c/claude"),
+    "-private-var-folders-d9-6l7q-f6n5-T-kb25-chat-178b077b286c-claude"
+  );
+  assert.equal(projectFolderName("C:\\Users\\Ada Byron\\Temp\\kb25-chat-1\\claude"), "C--Users-Ada-Byron-Temp-kb25-chat-1-claude");
+});
+
+const SESSION = "0b6f3a52-6d3e-4b8e-9a51-2f6c1d9e7a10";
+const OTHER_SESSION = "7734d77e-ddac-4254-8bc6-e214183b936a";
+
+test("feedback #52: a deleted thread's Claude Code log goes, and nothing else, even once its folder is cleared", async () => {
+  const kb = await makeTempKb();
+  try {
+    const dir = path.join(kb.dir, "work");
+    const config = path.join(kb.dir, "claude-config");
+    // The turn's folder is gone, as the system clears temporary files; Claude
+    // Code named the project after its real path (/private/var/… on macOS).
+    const project = path.join(config, "projects", projectFolderName(path.join(await fs.realpath(kb.dir), "work", "claude")));
+    await fs.mkdir(path.join(project, SESSION, "tool-results"), { recursive: true });
+    await fs.mkdir(path.join(project, "memory"));
+    await fs.writeFile(path.join(project, `${SESSION}.jsonl`), "{}\n");
+    await fs.writeFile(path.join(project, SESSION, "tool-results", "page.pdf"), "%PDF-");
+    await fs.writeFile(path.join(project, `${OTHER_SESSION}.jsonl`), "{}\n");
+
+    await claudeEngine.forget?.([SESSION, "../memory"], dir, { CLAUDE_CONFIG_DIR: config });
+    assert.equal(await pathExists(path.join(project, `${SESSION}.jsonl`)), false);
+    assert.equal(await pathExists(path.join(project, SESSION)), false);
+    assert.equal(await pathExists(path.join(project, `${OTHER_SESSION}.jsonl`)), true);
+    assert.equal(await pathExists(path.join(project, "memory")), true);
+
+    // Nothing there to forget is no error.
+    await claudeEngine.forget?.([SESSION], dir, { CLAUDE_CONFIG_DIR: path.join(kb.dir, "nowhere") });
+  } finally {
+    await kb.cleanup();
+  }
+});
+
+test("feedback #52: forgetting a Claude Code session deletes nothing a link points to", async () => {
+  const kb = await makeTempKb();
+  try {
+    const cwd = path.join(kb.dir, "work", "claude");
+    const projects = path.join(kb.dir, "claude-config", "projects");
+    const elsewhere = path.join(kb.dir, "elsewhere");
+    await fs.mkdir(elsewhere, { recursive: true });
+    await fs.mkdir(projects, { recursive: true });
+    await fs.writeFile(path.join(elsewhere, `${SESSION}.jsonl`), "keep");
+    // The project folder is a link to another folder holding a log by that name.
+    if (!(await trySymlink(elsewhere, path.join(projects, projectFolderName(cwd)), "dir"))) return;
+    await forgetClaudeSessions([SESSION], cwd, path.join(kb.dir, "claude-config"));
+    assert.equal(await fs.readFile(path.join(elsewhere, `${SESSION}.jsonl`), "utf8"), "keep");
   } finally {
     await kb.cleanup();
   }

@@ -15,13 +15,17 @@
  * a Windows `claude.cmd` has to go through cmd.exe, which mangles JSON.
  */
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   checkProgram,
   findProgram,
   isEffortName,
   isModelName,
+  isPlainFolder,
+  isSessionId,
   programCandidates,
+  removePlain,
   runQuiet,
   runToEnd,
   startProcessTurn,
@@ -451,6 +455,59 @@ export function startTurn(options: TurnOptions): Turn {
   });
 }
 
+/**
+ * Claude Code's own folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`. A relative
+ * one is taken from `cwd`, where a turn runs, as Claude Code takes it.
+ */
+export function claudeConfigDir(cwd: string, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
+  return path.resolve(cwd, env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"));
+}
+
+/**
+ * The folder under `<config dir>/projects` that Claude Code keeps the
+ * sessions run from working folder `cwd` in (2.1.302): its path with every
+ * character but a letter or digit turned into `-`.
+ */
+export function projectFolderName(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9]/g, "-");
+}
+
+/**
+ * `fsPath` with its links resolved, as far as it still exists: the real path
+ * of its nearest folder that does, then the rest as given. The system may
+ * have cleared a turn's folder from its temporary files since.
+ */
+async function realPathSoFar(fsPath: string): Promise<string> {
+  try {
+    return await fs.realpath(fsPath);
+  } catch {
+    const parent = path.dirname(fsPath);
+    return parent === fsPath ? fsPath : path.join(await realPathSoFar(parent), path.basename(fsPath));
+  }
+}
+
+/**
+ * Delete Claude Code's logs of sessions `ids`, run from working folder `cwd`:
+ * in the project folder named after `cwd`, each `<id>.jsonl`, and the `<id>/`
+ * folder beside it, where a fetch saves what it got. Claude Code names that
+ * folder after the real path, `/private/var/folders/…` for macOS's temporary
+ * folder, so the path as given is tried as well.
+ */
+export async function forgetClaudeSessions(ids: readonly string[], cwd: string, configDir: string): Promise<void> {
+  const sessions = ids.filter(isSessionId);
+  const projects = path.join(configDir, "projects");
+  if (sessions.length === 0 || !(await isPlainFolder(projects))) return;
+  const folders = new Set([projectFolderName(await realPathSoFar(cwd)), projectFolderName(cwd)]);
+  for (const name of folders) {
+    const folder = path.join(projects, name);
+    if (!(await isPlainFolder(folder))) continue;
+    for (const id of sessions) {
+      await removePlain(path.join(folder, `${id}.jsonl`));
+      await removePlain(path.join(folder, id));
+    }
+  }
+}
+
 export const claudeEngine: Engine = {
   id: "claude",
   name: "Claude Code",
@@ -492,4 +549,8 @@ export const claudeEngine: Engine = {
   // `claude -p --input-format stream-json` takes a document block (#57).
   readsDocuments: true,
   lostSession: (stderr) => /no conversation found/i.test(stderr),
+  async forget(ids, dir, env = process.env) {
+    const cwd = path.join(dir, "claude");
+    await forgetClaudeSessions(ids, cwd, claudeConfigDir(cwd, env)).catch(() => {});
+  },
 };
