@@ -3197,6 +3197,17 @@ test("feedback #114: the chat drawer and a note keep the Esc that closes them fr
   assert.match(html, /if \(popover \|\| composer\) event\.preventDefault\(\);\s*closePopover\(\);/);
 });
 
+test("Earlier chats: Delete all asks first, in its place, and only its confirm button deletes", () => {
+  const html = layout(pageView());
+  assert.match(html, /if \(deletable > 1\) rows\.push\(deleteAllFoot\(deletable, deletable < threads\.length\)\);/);
+  assert.match(html, /const ask = el\("button", "chat-history-delete-all", "Delete all chats"\);/);
+  assert.match(
+    html,
+    /const confirm = el\("button", "button danger", "Delete all"\);\s*confirm\.type = "button";\s*confirm\.addEventListener\("click", async \(\) => \{\s*cancel\.disabled = confirm\.disabled = true;\s*await fetch\("\/_chat\/threads\/delete-all", \{ method: "POST" \}\)/
+  );
+  assert.equal(html.match(/\/_chat\/threads\/delete-all/g)?.length, 1);
+});
+
 test("views with no page to read leave Cmd/Ctrl+F alone", () => {
   for (const html of [folderLayout(folderView()), editLayout(editView())]) {
     assert.doesNotMatch(html, /data-find/);

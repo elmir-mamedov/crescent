@@ -1404,8 +1404,50 @@ export const CHAT_SCRIPT = `
       }
       return row;
     });
-    history.replaceChildren(...(rows.length ? rows : [el("p", "chat-empty", "No earlier chats.")]));
+    if (!rows.length) rows.push(el("p", "chat-empty", "No earlier chats."));
+    const deletable = threads.filter((thread) => !thread.running).length;
+    if (deletable > 1) rows.push(deleteAllFoot(deletable, deletable < threads.length));
+    history.replaceChildren(...rows);
     history.hidden = false;
+  }
+
+  // The foot of Earlier chats: Delete all, which asks first, in its place.
+  function deleteAllFoot(count, keepsRunning) {
+    const foot = el("div", "chat-history-foot");
+    const ask = el("button", "chat-history-delete-all", "Delete all chats");
+    ask.type = "button";
+    ask.addEventListener("click", () => {
+      const question = el(
+        "p",
+        "chat-history-confirm",
+        "Delete all " + count + " chats? This can't be undone." + (keepsRunning ? " A chat still answering is kept." : "")
+      );
+      const cancel = el("button", "button secondary", "Cancel");
+      cancel.type = "button";
+      cancel.addEventListener("click", () => {
+        foot.replaceChildren(ask);
+        ask.focus();
+      });
+      const confirm = el("button", "button danger", "Delete all");
+      confirm.type = "button";
+      confirm.addEventListener("click", async () => {
+        cancel.disabled = confirm.disabled = true;
+        await fetch("/_chat/threads/delete-all", { method: "POST" }).catch(() => {});
+        // The open chat went too, unless it was still answering.
+        if (threadId && !(await getJson("/_chat/threads/" + threadId))) {
+          threadId = null;
+          session.set("thread", null);
+          await loadThread();
+        }
+        showHistory();
+      });
+      const actions = el("div", "chat-history-confirm-actions");
+      actions.append(cancel, confirm);
+      foot.replaceChildren(question, actions);
+      cancel.focus();
+    });
+    foot.append(ask);
+    return foot;
   }
 
   $("[data-chat-history-open]").addEventListener("click", () => {
