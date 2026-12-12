@@ -1239,6 +1239,26 @@ test("notes: the switch offers highlight, remark, task — highlight first", () 
   assert.match(html, /if \(note\.text\) \{\s*const body = document\.createElement\("div"\)/);
 });
 
+test("notes: a highlight has no text box, in the composer or the editor", () => {
+  const html = layout(pageView());
+  // Feedback #137: words on a highlight are what a remark is for. The box is
+  // hidden for the kind, not emptied, so a remark's words survive a detour.
+  assert.match(html, /field\.hidden = kind === "highlight";/);
+  assert.doesNotMatch(html, /needs no words/);
+  // Both forms send a highlight with no words, whatever was typed before.
+  assert.equal(
+    html.split('const text = picker.kind() === "highlight" ? "" : field.value.trim();').length - 1,
+    2
+  );
+  // Both refit the box when the kind changes, and with no box Save takes the
+  // keyboard, so Enter marks the phrase.
+  assert.equal(html.split(/fitField\(field, kind\);\s*focusForm\(field, save\);/).length - 1, 2);
+  assert.match(html, /\(field\.hidden \? save : field\)\.focus\(\)/);
+  // Cmd/Ctrl+Enter and Escape are heard off the box too, since a highlight has none.
+  assert.match(html, /actions\.addEventListener\("keydown", onKey\)/);
+  assert.match(html, /composer\.addEventListener\("keydown", \(event\) =>/);
+});
+
 test("notes: tasks are purple, highlights underline yellow, remarks stay teal", () => {
   const html = layout(pageView());
   // Every theme block defines both palettes; one missing them renders unstyled.
