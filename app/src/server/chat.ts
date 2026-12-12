@@ -263,6 +263,11 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: ServerContex
     return reply.send({ ok: chat.stop(chatThreadId(req)) });
   });
 
+  // Every chat but those still answering, from Delete all in Earlier chats.
+  app.post("/_chat/threads/delete-all", async (_req, reply) => {
+    return reply.send({ ok: true, deleted: await chat.removeAll() });
+  });
+
   app.post("/_chat/threads/:id/delete", async (req, reply) => {
     const id = chatThreadId(req);
     if (chat.running(id)) return reply.code(409).send({ error: "This chat is still answering." });

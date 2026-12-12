@@ -1901,6 +1901,14 @@ body.chat-open .tab-strip{right:400px}
 .chat-history-row .chat-icon-button:hover{background:var(--error-bg); color:var(--error-fg)}
 @media (hover:none){.chat-history-row .chat-icon-button{opacity:1}}
 .chat-history .chat-empty{padding:40px 16px}
+.chat-history-foot{display:grid; justify-items:center; gap:10px; margin-top:8px; padding:12px 8px 4px; border-top:1px solid var(--line)}
+.chat-history-delete-all{
+  padding:6px 10px; border:0; border-radius:8px; background:transparent; color:var(--muted);
+  font:inherit; font-size:12.5px; cursor:pointer; transition:background-color .15s, color .15s;
+}
+.chat-history-delete-all:hover{background:var(--error-bg); color:var(--error-fg)}
+.chat-history-confirm{margin:0; color:var(--fg-secondary); font-size:13px; line-height:1.5; text-align:center}
+.chat-history-confirm-actions{display:flex; gap:8px}
 .chat-setup{display:grid; gap:12px; align-content:start; justify-items:start; padding:18px; color:var(--fg-secondary); font-size:14px; line-height:1.6}
 .chat-setup p{margin:0}
 .chat-setup code{padding:1px 5px; border-radius:4px; background:var(--code-bg); font-size:13px; overflow-wrap:anywhere}

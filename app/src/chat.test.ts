@@ -964,6 +964,67 @@ test("feedback #52: deleting a chat has its engine forget its sessions, and stil
   );
 });
 
+test("delete all deletes every chat but one still answering, each with its sessions", async () => {
+  const done = "9d1c2b3a-0000-4000-8000-000000000001";
+  const forgotten: (readonly string[])[] = [];
+  await withChat(
+    [{ events: [{ type: "init", sessionId: done }, result("")] }, { events: [INIT], hold: true }],
+    async ({ chat, fake }) => {
+      await chat.send(done, { text: "first", forcePages: false });
+      await finished(chat, done);
+      await chat.send(ID, { text: "second", forcePages: false });
+      await untilHeld(fake);
+
+      assert.equal(await chat.removeAll(), 1);
+      assert.equal(await chat.thread(done), null);
+      assert.notEqual(await chat.thread(ID), null);
+      assert.deepEqual(forgotten, [[done]]);
+
+      const over = finished(chat, ID);
+      fake.releases[0]();
+      await over;
+      assert.equal(await chat.removeAll(), 1);
+      assert.deepEqual(await chat.list(), []);
+    },
+    OK,
+    undefined,
+    {
+      forget: async (ids) => {
+        forgotten.push(ids);
+      },
+    }
+  );
+});
+
+test("POST /_chat/threads/delete-all deletes them and says how many went", async () => {
+  const { default: Fastify } = await import("fastify");
+  const { Content } = await import("./content.js");
+  const { registerChatRoutes } = await import("./server/chat.js");
+  const kb = await makeTempKb();
+  const app = Fastify();
+  try {
+    let calls = 0;
+    const chat = {
+      removeAll: async () => {
+        calls += 1;
+        return 3;
+      },
+    };
+    await registerChatRoutes(
+      app,
+      { content: new Content(kb.dir) } as unknown as Parameters<typeof registerChatRoutes>[1],
+      chat as unknown as Parameters<typeof registerChatRoutes>[2]
+    );
+    const res = await app.inject({ method: "POST", url: "/_chat/threads/delete-all" });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.json(), { ok: true, deleted: 3 });
+    assert.equal(calls, 1);
+  } finally {
+    await app.close();
+    await kb.cleanup();
+  }
+});
+
 test("a message can be images alone, titled by their names", async () => {
   await withChat([{ events: [INIT, result("")] }], async ({ chat, fake }) => {
     const sent = await chat.send(ID, { text: " ", forcePages: false, images: [{ name: "Screenshot.png", type: "image/png", bytes: PNG }] });

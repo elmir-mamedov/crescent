@@ -179,6 +179,8 @@ export interface Chat {
    * engine's own log of its conversation.
    */
   remove(id: string): Promise<boolean>;
+  /** Delete every thread that is not running, as `remove` does. How many went. */
+  removeAll(): Promise<number>;
   /** Where an image attached to one of a thread's messages is, or null. */
   imageFile(id: string, name: string): Promise<string | null>;
   /** Where a PDF attached to one of a thread's messages is, or null. */
@@ -722,6 +724,14 @@ export function makeChat(deps: ChatDeps): Chat {
     }
   }
 
+  async function remove(id: string): Promise<boolean> {
+    if (runs.has(id)) return false;
+    const thread = await deps.store.get(id);
+    if (!(await deps.store.remove(id))) return false;
+    if (thread) await forget(thread);
+    return true;
+  }
+
   return {
     status,
     async list() {
@@ -744,12 +754,11 @@ export function makeChat(deps: ChatDeps): Chat {
       run.stop();
       return true;
     },
-    async remove(id) {
-      if (runs.has(id)) return false;
-      const thread = await deps.store.get(id);
-      if (!(await deps.store.remove(id))) return false;
-      if (thread) await forget(thread);
-      return true;
+    remove,
+    async removeAll() {
+      let removed = 0;
+      for (const { id } of await deps.store.list()) if (await remove(id)) removed += 1;
+      return removed;
     },
     imageFile: (id, name) => deps.store.imageFile(id, name),
     documentFile: (id, name) => deps.store.documentFile(id, name),
