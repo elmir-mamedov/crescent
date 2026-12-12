@@ -48,9 +48,10 @@ function noteKindOf(value: string | null): NoteKind | undefined {
   return value === "task" || value === "remark" || value === "highlight" ? value : undefined;
 }
 
-export function registerNoteRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const { username, content, writes } = ctx;
-
+export function registerNoteRoutes(
+  app: FastifyInstance,
+  { username, content, writes }: Pick<ServerContext, "username" | "content" | "writes">
+): void {
   /**
    * Add, edit or resolve an inline note. Fetch-driven like `/_move`, because the
    * reader stays on the page rather than navigating away from it.
@@ -111,11 +112,13 @@ export function registerNoteRoutes(app: FastifyInstance, ctx: ServerContext): vo
       }
 
       // An absent or unrecognised kind leaves the note's own rather than quietly
-      // retyping it — so whether an empty text is allowed is judged on the kind the
-      // note ends up with, not the one it was sent with.
+      // retyping it — so what the text may be is judged on the kind the note ends
+      // up with, not the one it was sent with. A highlight takes no words
+      // (feedback #137), so one keeps none, even from a page that sent some.
       const kind = noteKindOf(formString(req.body, "kind"));
-      const text = (formString(req.body, "text") ?? "").trim();
-      if (!text && (kind ?? current.kind) !== "highlight") {
+      const highlight = (kind ?? current.kind) === "highlight";
+      const text = highlight ? "" : (formString(req.body, "text") ?? "").trim();
+      if (!text && !highlight) {
         return reply.code(400).send({ ok: false, error: "Write the note first." });
       }
 
@@ -133,11 +136,11 @@ export function registerNoteRoutes(app: FastifyInstance, ctx: ServerContext): vo
       // An absent or unrecognised kind reads as a task, the same way the parser
       // reads a hand-written note that names none.
       const kind = noteKindOf(formString(req.body, "kind")) ?? "task";
-      const text = (formString(req.body, "text") ?? "").trim();
+      // A highlight *is* the marked phrase, so it takes no words (feedback #137);
+      // the other two kinds are messages and would say nothing without one. A
+      // highlight with no quote would be a note with neither words nor a mark.
+      const text = kind === "highlight" ? "" : (formString(req.body, "text") ?? "").trim();
       const quote = normalizeQuote(formString(req.body, "quote") ?? "");
-      // A highlight *is* the marked phrase, so it saves with nothing typed; the
-      // other two kinds are messages and would say nothing without one. A highlight
-      // with no quote either would be a note with neither words nor a mark.
       if (!text && !(kind === "highlight" && quote)) {
         return reply.code(400).send({ ok: false, error: "Write the note first." });
       }

@@ -234,11 +234,23 @@ export const NOTES_SCRIPT = `
     return LABELS[kind] || "Task";
   }
 
-  /** What the text box asks for, which is nothing at all for a highlight. */
-  function placeholderFor(kind) {
-    if (kind === "highlight") return "Optional — a highlight needs no words";
-    if (kind === "remark") return "Context worth keeping";
-    return "What should change here?";
+  /**
+   * Fit the text box to a kind. A highlight has none (feedback #137): the mark
+   * is the whole note, and words worth keeping on it are what a remark is for.
+   * The box is hidden rather than emptied, so what was typed into a remark is
+   * still there if the switch goes to Highlight and back.
+   */
+  function fitField(field, kind) {
+    field.hidden = kind === "highlight";
+    field.placeholder = kind === "remark" ? "Context worth keeping" : "What should change here?";
+  }
+
+  /**
+   * Where the keyboard goes when a form opens or changes kind: the text box, or
+   * Save when a highlight has no box, so Enter marks the phrase.
+   */
+  function focusForm(field, save) {
+    (field.hidden ? save : field).focus();
   }
 
   /**
@@ -246,7 +258,7 @@ export const NOTES_SCRIPT = `
    * it, so a note can be re-typed as another kind with the same three words it
    * was first typed with. Callers read the kind() getter when they submit rather
    * than tracking the choice themselves; onChange exists only so the text box can
-   * say whether it still needs filling in.
+   * show or hide itself for the kind.
    */
   function kindPicker(current, onChange) {
     const element = document.createElement("div");
@@ -277,7 +289,7 @@ export const NOTES_SCRIPT = `
     field.className = "note-input";
     field.rows = 3;
     field.value = text;
-    field.placeholder = placeholderFor(kind);
+    fitField(field, kind);
     return field;
   }
 
@@ -376,8 +388,11 @@ export const NOTES_SCRIPT = `
         const field = noteField(note.text, note.kind);
         card.appendChild(field);
 
+        const save = actionButton("Save", "primary");
         const picker = kindPicker(note.kind, (kind) => {
-          field.placeholder = placeholderFor(kind);
+          fitField(field, kind);
+          focusForm(field, save);
+          reposition();
         });
         actions.appendChild(picker.element);
 
@@ -385,12 +400,10 @@ export const NOTES_SCRIPT = `
         cancel.addEventListener("click", (event) => swap(false, event));
         actions.appendChild(cancel);
 
-        const save = actionButton("Save", "primary");
         const submit = () => {
-          const text = field.value.trim();
-          // A highlight is the mark itself, so it is the one kind that saves with
-          // an empty box — including a task or remark retyped into one, which
+          // A highlight takes no words, so a task or remark retyped into one
           // drops the words it no longer needs.
+          const text = picker.kind() === "highlight" ? "" : field.value.trim();
           if (!text && picker.kind() !== "highlight") {
             field.focus();
             return;
@@ -402,13 +415,19 @@ export const NOTES_SCRIPT = `
         actions.appendChild(save);
 
         card.appendChild(actions);
-        field.addEventListener("keydown", (event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit();
+        // On the buttons as well as the box, since a highlight has no box.
+        const onKey = (event) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            submit();
+          }
           // Escape backs out of the editor and nothing more — swap() keeps the
           // keypress from the document handler, which would close the popover.
           if (event.key === "Escape") swap(false, event);
-        });
-        field.focus();
+        };
+        field.addEventListener("keydown", onKey);
+        actions.addEventListener("keydown", onKey);
+        focusForm(field, save);
         return;
       }
 
@@ -733,8 +752,12 @@ export const NOTES_SCRIPT = `
     const row = document.createElement("div");
     row.className = "note-composer-actions";
 
+    const save = actionButton("Save", "primary");
     const picker = kindPicker("highlight", (kind) => {
-      field.placeholder = placeholderFor(kind);
+      fitField(field, kind);
+      focusForm(field, save);
+      // The box coming or going changes the panel's height.
+      place(composer, anchor.rect);
     });
     row.appendChild(picker.element);
 
@@ -742,11 +765,10 @@ export const NOTES_SCRIPT = `
     cancel.addEventListener("click", closeComposer);
     row.appendChild(cancel);
 
-    const save = actionButton("Save", "primary");
     const submit = () => {
-      const text = field.value.trim();
       // Highlight is the default kind, so Save straight after selecting a phrase
       // marks it and nothing else — which is the point of having the kind.
+      const text = picker.kind() === "highlight" ? "" : field.value.trim();
       if (!text && picker.kind() !== "highlight") {
         field.focus();
         return;
@@ -768,15 +790,19 @@ export const NOTES_SCRIPT = `
     row.appendChild(save);
 
     composer.appendChild(row);
-    // Cmd/Ctrl+Enter saves, matching the editor's Cmd/Ctrl+S habit.
-    field.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit();
+    // Cmd/Ctrl+Enter saves, matching the editor's Cmd/Ctrl+S habit. It is
+    // heard on the whole panel, since a highlight has no box to type it in.
+    composer.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        submit();
+      }
       if (event.key === "Escape") closeComposer();
     });
 
     document.body.appendChild(composer);
     place(composer, anchor.rect);
-    field.focus();
+    focusForm(field, save);
   }
 
   // --- arriving at one particular note ---------------------------------------
