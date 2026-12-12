@@ -31,6 +31,7 @@ import {
   type SpacesView,
   type UpdateGateView,
 } from "./views.js";
+import { MAX_ATTACHMENT_BYTES, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_IMAGES, MAX_VIEW_BYTES } from "./chat.js";
 import type { PageNode } from "./content.js";
 import type { IndexedNote } from "./note-index.js";
 import type { Section } from "./markdown.js";
@@ -1238,6 +1239,26 @@ test("notes: the switch offers highlight, remark, task — highlight first", () 
   assert.match(html, /if \(note\.text\) \{\s*const body = document\.createElement\("div"\)/);
 });
 
+test("notes: a highlight has no text box, in the composer or the editor", () => {
+  const html = layout(pageView());
+  // Feedback #137: words on a highlight are what a remark is for. The box is
+  // hidden for the kind, not emptied, so a remark's words survive a detour.
+  assert.match(html, /field\.hidden = kind === "highlight";/);
+  assert.doesNotMatch(html, /needs no words/);
+  // Both forms send a highlight with no words, whatever was typed before.
+  assert.equal(
+    html.split('const text = picker.kind() === "highlight" ? "" : field.value.trim();').length - 1,
+    2
+  );
+  // Both refit the box when the kind changes, and with no box Save takes the
+  // keyboard, so Enter marks the phrase.
+  assert.equal(html.split(/fitField\(field, kind\);\s*focusForm\(field, save\);/).length - 1, 2);
+  assert.match(html, /\(field\.hidden \? save : field\)\.focus\(\)/);
+  // Cmd/Ctrl+Enter and Escape are heard off the box too, since a highlight has none.
+  assert.match(html, /actions\.addEventListener\("keydown", onKey\)/);
+  assert.match(html, /composer\.addEventListener\("keydown", \(event\) =>/);
+});
+
 test("notes: tasks are purple, highlights underline yellow, remarks stay teal", () => {
   const html = layout(pageView());
   // Every theme block defines both palettes; one missing them renders unstyled.
@@ -1892,6 +1913,8 @@ test("space instructions: an ordinary edit page gets no hint and no counter", ()
   assert.doesNotMatch(html, /data-instructions-count/);
   // The slug-rename field is the normal affordance.
   assert.match(html, /<input id="slug" name="slug"/);
+  // The whole file, header included, is edited and posted.
+  assert.match(html, /<textarea id="markdown" name="markdown" spellcheck="false">\n---\ntitle: Notes\n---\n# Notes\n<\/textarea>/);
 });
 
 test("space instructions: the instructions editor swaps slug rename for a counter", () => {
@@ -1908,8 +1931,10 @@ test("space instructions: the instructions editor swaps slug rename for a counte
   assert.match(html, /<span data-instructions-cap>2000<\/span>/);
   // Renaming this file would break the mechanism that finds it.
   assert.doesNotMatch(html, /<input id="slug" name="slug"/);
-  // It still posts to the ordinary editor endpoint.
+  // It still posts to the ordinary editor endpoint, but only the text: the
+  // header is kept as it is on disk.
   assert.match(html, /action="\/_edit\/kb25\/_instructions"/);
+  assert.match(html, /<textarea id="markdown" name="body" spellcheck="false">/);
 });
 
 test("space instructions: the counter script ships only on that editor", () => {
@@ -1922,9 +1947,9 @@ test("space instructions: the counter script ships only on that editor", () => {
       instructions: { cap: 2000, spaceTitle: "KB25" },
     })
   );
-  // The counter measures the body, not the frontmatter, since that is what is
-  // delivered to the LLM and measured against the cap.
-  assert.match(html, /const bodyOf = \(raw\)/);
+  // The editor holds only the body, which is what is delivered to the LLM and
+  // measured against the cap.
+  assert.match(html, /const chars = area\.value\.trim\(\)\.length;/);
   assert.match(html, /area\.addEventListener\("input", render\)/);
 });
 
@@ -3693,6 +3718,20 @@ test("views: images and PDFs are attached from the paperclip, which picks only t
   assert.match(script, /canvas\.toBlob\(resolve, "image\/jpeg", 0\.85\)/);
 });
 
+test("feedback #124: the drawer is told the server's limits, and leaves out a file over one when it is attached", () => {
+  const html = layout(pageView());
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  assert.match(script, new RegExp(`const MAX_IMAGES = ${MAX_IMAGES};\\s*const MAX_DOCUMENTS = ${MAX_DOCUMENTS};`));
+  assert.match(script, new RegExp(`const MAX_DOCUMENT_BYTES = ${MAX_DOCUMENT_BYTES};\\s*const MAX_ATTACHMENT_BYTES = ${MAX_ATTACHMENT_BYTES};`));
+  assert.match(script, new RegExp(`const MAX_VIEW_BYTES = ${MAX_VIEW_BYTES};`));
+  // Each file in turn, against what is attached already and what it took before it.
+  assert.match(
+    script,
+    /else if \(pdf && pdfBytes \+ file\.size > MAX_DOCUMENT_BYTES\) overPdfBytes\.push\(file\.name\);\s*else if \(bytes \+ file\.size > MAX_ATTACHMENT_BYTES\) overBytes\.push\(file\.name\);\s*else \{\s*attachments\.push\(attachment\(file\)\);/
+  );
+  assert.match(script, /"A message can take " \+ megabytes\(MAX_ATTACHMENT_BYTES\) \+ " of attachments at most, so " \+ leftOut\(overBytes\)/);
+});
+
 test("feedback #116: a passage added from the page goes with the next message, and is kept with the draft", () => {
   const html = layout(pageView());
   // Its chips sit over the box, beside what is attached.
@@ -3805,13 +3844,57 @@ test("views: the open chat comes back as the last page left it, and the server's
   assert.doesNotMatch(script, /log\.replaceChildren\(\);/);
   // A running turn's replay goes with it, until the stream says it is live.
   assert.match(script, /if \(thread\.running\) return attach\(next\);/);
-  assert.match(script, /if \(event\.type === "live"\) \{\s*if \(!pending\) return;\s*pending = false;[^}]*?setActivity\(next\.activity\);\s*settle\(next\);/);
-  // The activity line is up before the log is scrolled to its end, which it
-  // would otherwise cover by its own height until the server's thread came
-  // (feedback #102).
-  assert.match(script, /if \(thread && thread\.running\) \{\s*setBusy\(true\);\s*setActivity\(thread\.activity\);\s*\}\s*settle\(next\);/);
+  assert.match(script, /if \(event\.type === "live"\) \{\s*if \(!pending\) return;\s*pending = false;[^}]*?setActivity\(next\.activity\);\s*if \(question && stepBlock\) question\.after\(stepBlock\);\s*setSteps\(next\.steps\);\s*settle\(next\);/);
+  // The activity line, and the turn's steps over it, are up before the log
+  // is scrolled to its end, which they would otherwise cover by their own
+  // height until the server's thread came (feedback #102).
+  assert.match(script, /if \(thread && thread\.running\) \{\s*setBusy\(true\);\s*setActivity\(thread\.activity\);\s*setSteps\([^;]*\);\s*\}\s*settle\(next\);/);
   // A thread asked for after another is not drawn over by the first.
   assert.match(script, /if \(ticket !== loads\) return;/);
+});
+
+test("views: a turn's steps open in the log, under its question, and stay with the thread", () => {
+  const html = layout(pageView());
+  // The activity line is a button, idle until the turn has a step (feedback #130).
+  assert.match(
+    html,
+    /<button type="button" class="chat-activity-line" data-chat-steps-toggle aria-expanded="false" disabled>\s*<span class="chat-activity-text" data-chat-activity-text role="status"><\/span>\s*<\/button>/
+  );
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  // A block in the log: a row saying how long the turn worked, counting up
+  // from its question while it runs, and the list, with no count of them.
+  assert.match(script, /const head = el\("button", "chat-steps-head", label\);/);
+  assert.match(script, /const workedFor = \(took\) => \(typeof took === "number" \? "Worked for " \+ duration\(took\) : "Steps"\);/);
+  assert.match(script, /stepBlock\.firstChild\.textContent = "Working for " \+ duration\(Date\.now\(\) - turnStart\);/);
+  assert.match(script, /turnStart = Date\.parse\(event\.message\.at\) \|\| Date\.now\(\);/);
+  assert.match(script, /ticker = on \? setInterval\(tick, 1000\) : null;/);
+  const durationSource = script.match(/function duration\(ms\) \{[\s\S]*?\n  \}/)?.[0] ?? "";
+  const duration = new Function(`${durationSource}\nreturn duration;`)() as (ms: number) => string;
+  assert.deepEqual(
+    [0, 999, 42_400, 60_000, 65_000, 3_600_000, 3_720_000].map(duration),
+    ["0s", "0s", "42s", "1m", "1m 5s", "1h", "1h 2m"]
+  );
+  assert.doesNotMatch(script, /" steps"/);
+  // The running turn's goes under its question and over its reply; out of
+  // sight while a loaded thread catches up, it stays where it was.
+  assert.match(script, /question = into\.node\.lastChild;\s*turnStart = [^\n]*\n\s*\/\/[^\n]*\n\s*if \(!stepBlock\) stepBlock = stepsBlock\(false, ""\);\s*if \(!pending\) question\.after\(stepBlock\);/);
+  assert.match(script, /setActivity\(next\.activity\);\s*if \(question && stepBlock\) question\.after\(stepBlock\);\s*setSteps\(next\.steps\);/);
+  assert.match(script, /next\.node\.append\(\(stepBlock = stepsBlock\(false, ""\)\)\);\s*\}\s*if \(thread\.streaming\)/);
+  // Each step event replaces the step at its place in the turn.
+  assert.match(script, /\} else if \(event\.type === "step"\) \{\s*step\(event\);/);
+  assert.match(script, /if \(pending\) next\.steps\[event\.n\] = \{ state: event\.state, text: event\.text \};\s*else setStep\(event\);/);
+  // When the turn ends, its block stays where it is, as the thread's steps
+  // message, which a thread drawn later draws in its place.
+  assert.match(script, /event\.message\.role === "steps" && stepBlock && question\) \{[^}]*into\.messages\.push\(event\.message\);\s*fillBlock\(stepBlock, event\.message\.steps \|\| \[\]\);\s*stepBlock\.firstChild\.textContent = workedFor\(event\.message\.took\);/);
+  assert.match(script, /\} else if \(message\.role === "steps"\) \{\s*const block = stepsBlock\(stepsOpen\(\), workedFor\(message\.took\)\);\s*fillBlock\(block, message\.steps \|\| \[\]\);\s*node\.append\(block\);/);
+  // Steps are open while the window says so, from page to page and turn to
+  // turn; a past turn's row opens or closes that turn's alone.
+  assert.match(script, /const stepsOpen = \(\) => session\.get\("steps"\) === "1";/);
+  assert.match(script, /session\.set\("steps", open \? "1" : null\);/);
+  assert.match(script, /if \(block === stepBlock\) return toggleSteps\(\);\s*openBlock\(block, list\.hidden\);/);
+  assert.match(script, /activity: activityLine\.textContent,\s*steps,/);
+  // A turn that left no steps message takes its steps with its line.
+  assert.match(script, /setActivity\(""\);\s*setSteps\(\[\]\);[^}]*if \(stepBlock\) stepBlock\.remove\(\);\s*stepBlock = null;/);
 });
 
 test("views: the page the chat is told about is escaped into its attribute", () => {
@@ -3828,9 +3911,13 @@ test("views: the chat posts to its thread and follows the turn's event stream", 
   // numbered among the images; a PDF goes as it is.
   assert.match(script, /if \(item\.pdf\) return data\.append\("document", item\.file, item\.file\.name\);/);
   // A Codex chat leaves PDFs out, and says why (feedback #57).
-  assert.match(script, /const pdfRoom = codex \? 0 :/);
+  assert.match(script, /for \(const file of codex \? images : images\.concat\(pdfs\)\) \{/);
   assert.match(script, /PDFs work only with Claude Code for now, so they were left out\./);
-  assert.match(script, /data\.append\("image", item\.file, item\.file\.name\);\s*if \(copies\[at\]\) data\.append\("view-" \+ n, copies\[at\], "view\.jpg"\);\s*n \+= 1;/);
+  // A copy too big for the server to keep stays behind (feedback #124).
+  assert.match(
+    script,
+    /data\.append\("image", item\.file, item\.file\.name\);\s*if \(copies\[at\] && copies\[at\]\.size <= MAX_VIEW_BYTES\) data\.append\("view-" \+ n, copies\[at\], "view\.jpg"\);\s*n \+= 1;/
+  );
   assert.match(script, /new EventSource\("\/_chat\/threads\/" \+ threadId \+ "\/events"\)/);
   assert.match(script, /"\/_chat\/status" \+ \(fresh \? "\?fresh=1" : ""\)/);
   // The report links every page the turn wrote, and server text stays text.
@@ -4169,6 +4256,8 @@ test("tabs: only crescent's own window reopens what it had open", () => {
   // Once per window, on the home page it opens on, and only with a window's own storage.
   assert.match(script, /if \(fresh && reopen && here === "\/"\) \{/);
   assert.match(script, /const fresh = windowed && !state;/);
+  // The tab put back is marked, so it isn't counted as visited (views/visits.ts).
+  assert.match(script, /write\("sessionStorage", "kb25\.reopened", last\.url\);\s*location\.replace\(last\.url\);/);
 });
 
 test("tabs: Cmd/Ctrl-click on a link opens a tab, and shift-click starts a range at the page clicked", () => {

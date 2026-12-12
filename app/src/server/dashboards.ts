@@ -1,19 +1,20 @@
 /**
  * The Dashboards hub, which a space's corner button opens, for that space or
- * for every space, and its open-tasks report. Its other report, the Labels
- * view, is in labels.ts.
+ * for every space, and its open-tasks report. Its other reports, the Labels
+ * view and Visits, are in labels.ts and visits.ts.
  */
 import type { FastifyInstance } from "fastify";
 import type { SpaceInfo } from "../content.js";
 import { collectNotes, groupNotesByPage, summarizeNotes } from "../note-index.js";
 import { mapWithConcurrency } from "../search.js";
 import { spaceStats } from "../space-overview.js";
-import { allSpacesDashboardsLayout, dashboardLayout, dashboardsLayout, labelsHref } from "../views.js";
+import { allSpacesDashboardsLayout, dashboardLayout, dashboardsLayout, labelsHref, visitsHref } from "../views.js";
+import { dayOf, pageVisits } from "../visits.js";
 import type { ServerContext } from "./context.js";
 import { queryString } from "./http.js";
 
 export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const { siteTitle, username, content } = ctx;
+  const { siteTitle, username, content, visits } = ctx;
   const { dashboardSpace, spaceChrome } = ctx.render;
 
   /**
@@ -61,14 +62,17 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext
    */
   async function renderDashboardsHub(space: SpaceInfo): Promise<string> {
     const filter = space.archived ? "all" : "live";
-    const [spaces, { tree, labelSet }, titles, top] = await Promise.all([
+    const [spaces, { tree, labelSet }, titles, top, log] = await Promise.all([
       content.spaces(),
       spaceChrome(space.key, filter),
       content.titleIndex(),
       content.tree(filter),
+      visits.read(),
     ]);
     const { pages, diagrams, images, widgets, tasks: taskCount, labelledPages: labelledCount, labels: labelCount } =
       await spaceStats(content, space.key, top);
+    const spacePages = top.find((node) => node.slug === space.key)?.children ?? [];
+    const visitedCount = pageVisits(spacePages, log, "30", dayOf(new Date())).filter((page) => page.days > 0).length;
     const query = `?space=${encodeURIComponent(space.key)}`;
 
     return dashboardsLayout({
@@ -94,6 +98,13 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext
           description: `${labelCount} ${labelCount === 1 ? "label" : "labels"} in this space. Filter and search pages by label.`,
           value: String(labelledCount),
           valueLabel: labelledCount === 1 ? "labelled page" : "labelled pages",
+        },
+        {
+          href: visitsHref(space.key),
+          title: "Visits",
+          description: "The pages here you visit most, and the ones you have left alone.",
+          value: String(visitedCount),
+          valueLabel: `${visitedCount === 1 ? "page" : "pages"} visited in 30 days`,
         },
       ],
       username: username,

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" width="760" height="300" font-family="Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="A noisy voltage read as bits: anything above the threshold counts as 1, anything below as 0"><title>A noisy voltage read as bits: anything above the threshold counts as 1, anything below as 0</title><defs><style>.m{font-family:'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace}</style></defs>
+<rect x="70" y="40" width="660" height="100" rx="0" fill="#eff6ff"/>
+<rect x="70" y="140" width="660" height="100" rx="0" fill="#f8fafc"/>
+<text x="60" y="64" font-size="11" fill="#1e40af" text-anchor="end">counts</text>
+<text x="60" y="78" font-size="11" fill="#1e40af" font-weight="700" text-anchor="end">as 1</text>
+<text x="60" y="216" font-size="11" fill="#64748b" text-anchor="end">counts</text>
+<text x="60" y="230" font-size="11" fill="#64748b" font-weight="700" text-anchor="end">as 0</text>
+<line x1="70" y1="140" x2="730" y2="140" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="6 5" stroke-linecap="round"/>
+<text x="730" y="134" font-size="11" fill="#dc2626" text-anchor="end">threshold</text>
+<path d="M70,89 L73,87 L75,90 L78,88 L80,70 L83,75 L85,63 L88,75 L90,82 L93,83 L95,92 L98,76 L100,81 L103,73 L106,77 L108,90 L111,85 L113,96 L116,80 L118,75 L121,71 L123,64 L126,81 L128,77 L131,90 L133,85 L136,77 L139,80 L141,69 L144,85 L146,84 L149,91 L151,93 L154,76 L156,79 L159,63 L161,72 L164,77 L166,90 L169,137 L172,164 L174,197 L177,193 L179,194 L182,206 L184,203 L187,217 L189,205 L192,201 L194,194 L197,183 L199,197 L202,193 L205,208 L207,206 L210,200 L212,202 L215,188 L217,201 L220,200 L222,209 L225,215 L227,202 L230,205 L232,186 L235,190 L238,193 L240,196 L243,211 L245,199 L248,205 L250,194 L253,192 L255,202 L258,199 L260,209 L263,169 L265,127 L268,88 L271,65 L273,75 L276,69 L278,84 L281,85 L283,81 L286,84 L288,68 L291,78 L293,76 L296,86 L298,95 L301,86 L304,91 L306,71 L309,72 L311,71 L314,72 L316,88 L319,80 L321,87 L324,76 L326,71 L329,78 L331,74 L334,93 L337,89 L339,92 L342,86 L344,70 L347,76 L349,66 L352,81 L354,83 L357,82 L359,87 L362,70 L364,77 L367,71 L370,81 L372,93 L375,87 L377,96 L380,77 L382,76 L385,71 L387,69 L390,85 L392,78 L395,89 L397,78 L400,72 L403,76 L405,69 L408,88 L410,87 L413,94 L415,91 L418,75 L420,79 L423,65 L425,77 L428,80 L430,82 L433,89 L436,72 L438,78 L441,68 L443,75 L446,88 L448,89 L451,127 L453,151 L456,186 L458,193 L461,187 L463,202 L466,196 L469,209 L471,201 L474,195 L476,196 L479,185 L481,203 L484,202 L486,213 L489,214 L491,201 L494,203 L496,187 L499,196 L502,197 L504,200 L507,210 L509,195 L512,200 L514,188 L517,191 L519,202 L522,202 L524,218 L527,207 L529,206 L532,197 L535,188 L537,199 L540,194 L542,209 L545,203 L547,198 L550,198 L552,184 L555,198 L557,196 L560,209 L562,215 L565,205 L568,209 L570,190 L573,196 L575,195 L578,198 L580,210 L583,198 L585,203 L588,189 L590,189 L593,196 L595,196 L598,216 L601,208 L603,211 L606,202 L608,191 L611,199 L613,191 L616,207 L618,204 L621,201 L623,201 L626,184 L628,195 L631,190 L634,204 L636,212 L639,189 L641,157 L644,98 L646,79 L649,74 L651,76 L654,89 L656,80 L659,87 L661,72 L664,69 L667,73 L669,70 L672,90 L674,86 L677,94 L679,87 L682,74 L684,80 L687,69 L689,85 L692,84 L694,84 L697,85 L700,67 L702,74 L705,66 L707,78 L710,88 L712,86 L715,96 L717,79 L720,80 L722,74 L725,74 L727,87 L730,80" fill="none" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="117.143" y="30" font-size="20" fill="#1e40af" font-weight="700" text-anchor="middle" class="m">1</text>
+<line x1="164.286" y1="40" x2="164.286" y2="240" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2 4" stroke-linecap="round"/>
+<text x="211.429" y="30" font-size="20" fill="#64748b" font-weight="700" text-anchor="middle" class="m">0</text>
+<line x1="258.571" y1="40" x2="258.571" y2="240" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2 4" stroke-linecap="round"/>
+<text x="305.714" y="30" font-size="20" fill="#1e40af" font-weight="700" text-anchor="middle" class="m">1</text>
+<line x1="352.857" y1="40" x2="352.857" y2="240" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2 4" stroke-linecap="round"/>
+<text x="400" y="30" font-size="20" fill="#1e40af" font-weight="700" text-anchor="middle" class="m">1</text>
+<line x1="447.143" y1="40" x2="447.143" y2="240" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2 4" stroke-linecap="round"/>
+<text x="494.286" y="30" font-size="20" fill="#64748b" font-weight="700" text-anchor="middle" class="m">0</text>
+<line x1="541.429" y1="40" x2="541.429" y2="240" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2 4" stroke-linecap="round"/>
+<text x="588.571" y="30" font-size="20" fill="#64748b" font-weight="700" text-anchor="middle" class="m">0</text>
+<line x1="635.714" y1="40" x2="635.714" y2="240" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2 4" stroke-linecap="round"/>
+<text x="682.857" y="30" font-size="20" fill="#1e40af" font-weight="700" text-anchor="middle" class="m">1</text>
+<line x1="70" y1="240" x2="730" y2="240" stroke="#94a3b8" stroke-width="1" stroke-linecap="round"/>
+<text x="400" y="262" font-size="12" fill="#64748b" text-anchor="middle">time →</text>
+<text x="400" y="288" font-size="12" fill="#64748b" text-anchor="middle" font-style="italic">The wire wobbles, but every moment is still clearly above or below the line.</text>
+</svg>

@@ -33,6 +33,17 @@ closing the window quits it. A server you started yourself with `npm run dev`
 keeps running. Re-run `npm run app:install` after moving the checkout or
 switching Node versions.
 
+`npm run uat:install` adds a third app, `~/Applications/crescent UAT.app`, for
+the maintainer to use `main` every day on their own pages. It runs the main
+checkout's server on the knowledge base the installed crescent uses, on port
+25251, with the Node the installed copy ships. It also points the `crescent`
+connector in Claude Code and the Claude app at the main checkout's MCP server.
+`npm run uat:update` fast-forwards the main checkout to `origin/main`, and
+crescent UAT runs the new code from its next start. `npm run uat:uninstall`
+removes the app and gives the connector back to the installed copy. Keep the
+installed crescent: it is how a checkout knows which KB to refuse, and the
+fallback when `main` breaks. `scripts/uat.mjs` says more.
+
 It binds to `localhost` only, so nothing outside this machine can reach it.
 Keep it that way. Sign-in is one static username/password: repeated wrong
 answers cost that caller a cooldown, which slows guessing without making the
@@ -278,4 +289,7 @@ needs a hand-written entry.
 - `npm run dev:reset` — replace `../kb` with a fresh copy of the sample KB.
 - `npm start` — run once.
 - `npm run app:install` — install the `crescent dev.app` launcher (macOS).
+- `npm run uat:install` — install `crescent UAT.app`, `main` on your own KB, with the connector on `main` too (macOS).
+- `npm run uat:update` — fast-forward the main checkout that crescent UAT runs.
+- `npm run uat:uninstall` — remove crescent UAT and give the connector back to the installed copy.
 - `npm run typecheck` — type-check with `tsc --noEmit`.

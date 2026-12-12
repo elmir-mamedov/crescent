@@ -15,6 +15,7 @@ import { ChangeFeed } from "./changes.js";
 import { makeGit } from "./git.js";
 import { makeKbWrites } from "./kb-writes.js";
 import { makeSeenPages } from "./seen.js";
+import { makeVisits } from "./visits.js";
 import { isLoopbackHost } from "./loopback.js";
 import { envFlag, envNumber, syncFromEnv } from "./sync.js";
 import { loadEnvFile } from "./env-file.js";
@@ -27,6 +28,7 @@ import { makeChatStore } from "./chat-store.js";
 import { DEFAULT_RELEASES_URL, findInstall, makeUpdater } from "./update.js";
 import { makePageCounter, makeTelemetry, telemetryLocation } from "./telemetry.js";
 import { installedKbDir, sameDir } from "./dev-kb.js";
+import { addExampleSpace } from "./example-space.js";
 import { configureViews } from "./views.js";
 import { registerArchiveRoutes } from "./server/archive.js";
 import { registerAuth } from "./server/auth.js";
@@ -51,6 +53,7 @@ import { registerSiteExportRoutes } from "./server/site-export.js";
 import { registerSpaceRoutes } from "./server/spaces.js";
 import { registerStaticRoutes } from "./server/static.js";
 import { registerUnreadRoutes } from "./server/unread.js";
+import { registerVisitRoutes } from "./server/visits.js";
 import { registerTelemetryRoutes } from "./server/telemetry.js";
 import { registerUpdateRoutes } from "./server/update.js";
 import { registerWidgetRoutes } from "./server/widgets.js";
@@ -146,6 +149,14 @@ const git: typeof kbGit = {
     return kbGit.commitMovedPaths(fsPaths, message);
   },
 };
+// A knowledge base the installer has just made starts with the example space,
+// which it asks for (example-space.ts). Without it, crescent opens all the same.
+try {
+  const added = await addExampleSpace(KB_DIR, kbGit);
+  if (added?.length) log.info(`added the example space: ${added.join(", ")}`);
+} catch (error) {
+  log.warn(`couldn't add the example space: ${error instanceof Error ? error.message : String(error)}`);
+}
 // Where the usage statistics' answer is kept and reports go (telemetry.ts),
 // and what counts the pages opened here and saved in the editor, once the
 // person has said yes to them.
@@ -235,7 +246,16 @@ function requireEnv(name: string): string {
 // instance, whenever it was added, but a scoped plugin (the gallery's and
 // feedback's uploads) keeps only the hooks added before it: the error log and
 // sign-in go first.
-const site: Site = { siteTitle: SITE_TITLE, username: AUTH_USERNAME, content, git, writes, seen, pageCounter };
+const site: Site = {
+  siteTitle: SITE_TITLE,
+  username: AUTH_USERNAME,
+  content,
+  git,
+  writes,
+  seen,
+  pageCounter,
+  visits: makeVisits(KB_DIR),
+};
 const ctx: ServerContext = { ...site, render: makeRender(site) };
 
 registerErrorLog(app, logs("http"));
@@ -261,6 +281,7 @@ registerLabelRoutes(app, ctx);
 registerUnreadRoutes(app, ctx);
 registerSearchRoutes(app, ctx);
 registerDashboardRoutes(app, ctx);
+registerVisitRoutes(app, ctx);
 await registerGalleryRoutes(app, ctx);
 registerUpdateRoutes(app, { siteTitle: SITE_TITLE, updater });
 await registerFeedbackRoutes(app, feedback);

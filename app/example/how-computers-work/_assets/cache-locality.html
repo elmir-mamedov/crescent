@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cache hits and misses</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--kb-font);color:var(--kb-fg);background:transparent;font-size:14px;line-height:1.45}
+.w{padding:10px 4px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+button{font:inherit;font-size:13px;padding:5px 10px;border-radius:6px;border:1px solid var(--kb-line);background:var(--kb-surface);color:var(--kb-fg);cursor:pointer}
+button.on{background:var(--kb-accent);color:var(--kb-on-accent);border-color:var(--kb-accent)}
+button:disabled{opacity:.45;cursor:default}
+.h{margin:12px 0 5px;font-size:12px;font-weight:600;color:var(--kb-muted)}
+.reads{display:flex;flex-wrap:wrap;gap:4px}
+.chip{font-family:var(--kb-mono);font-size:12px;padding:2px 5px;border-radius:4px;border:1px solid var(--kb-line);color:var(--kb-muted)}
+.chip.next{outline:2px solid var(--kb-accent);outline-offset:1px;color:var(--kb-fg)}
+.chip.hit{background:color-mix(in srgb,var(--kb-green) 22%,transparent);border-color:var(--kb-green);color:var(--kb-fg)}
+.chip.miss{background:color-mix(in srgb,var(--kb-orange) 22%,transparent);border-color:var(--kb-orange);color:var(--kb-fg)}
+.cache{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.slot{border:1px solid var(--kb-line);border-radius:8px;padding:6px;background:var(--kb-surface)}
+.slot .lbl{font-size:12px;color:var(--kb-muted);margin-bottom:4px;font-family:var(--kb-mono)}
+.cells{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+.cell{font-family:var(--kb-mono);font-size:12px;text-align:center;padding:4px 0;border:1px solid var(--kb-line);border-radius:4px}
+.cell.empty{color:transparent;border-style:dashed}
+.cell.cur{outline:2px solid var(--kb-accent);outline-offset:-2px;font-weight:700}
+.ram{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:6px}
+.line{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:3px;border-radius:7px;border:1px dashed var(--kb-line)}
+.line.cached{border:1px solid var(--kb-blue);background:color-mix(in srgb,var(--kb-blue) 14%,transparent)}
+.new{animation:flash .9s ease-out}
+@keyframes flash{0%{box-shadow:0 0 0 4px var(--kb-orange)}100%{box-shadow:0 0 0 0 transparent}}
+.stats{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:13px}
+.stats b{font-family:var(--kb-mono)}
+.msg{margin:8px 0 0;min-height:4.4em;font-size:13px}
+.res{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;font-size:12px}
+.bar{height:10px;border-radius:3px;background:var(--kb-accent)}
+.note{font-size:12px;color:var(--kb-muted);margin:10px 0 0}
+</style></head><body><div class="w">
+<div class="row" id="pats"></div>
+<div class="h">The program reads these addresses, one after another</div>
+<div class="reads" id="reads"></div>
+<div class="h">Cache: room for 2 lines</div>
+<div class="cache" id="cache"></div>
+<div class="h">RAM: 32 bytes, in lines of 4</div>
+<div class="ram" id="ram"></div>
+<div class="row" style="margin-top:10px"><button id="step">Step</button><button id="play">Play</button><button id="reset">Reset</button></div>
+<div class="stats"><span>Hits: <b id="hits">0</b></span><span>Misses: <b id="misses">0</b></span><span>Time: <b id="time">0</b> ns</span></div>
+<p class="msg" id="msg"></p>
+<div class="h" id="resh" hidden>Total time for the 16 reads</div>
+<div class="res" id="res"></div>
+<p class="note">Scaled down: here a line is 4 bytes and the cache holds 2 lines. A real cache line is 64 bytes, and a real L1 cache holds hundreds of lines. A hit costs about 1 ns, a miss about 100 ns.</p>
+</div>
+<script>
+const PATS={
+ order:{name:'In order',reads:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],intro:'This program reads addresses one after another, like a loop walking through a list.'},
+ jump:{name:'Jumping around',reads:[0x13,0x02,0x1C,0x09,0x16,0x0E,0x1F,0x05,0x11,0x0A,0x1A,0x00,0x15,0x0C,0x1D,0x06],intro:'This program reads addresses scattered all over memory.'},
+ loop:{name:'Same bytes twice',reads:[8,9,10,11,12,13,14,15,8,9,10,11,12,13,14,15],intro:'This program reads the same 8 bytes twice, like a loop going round a second time.'}
+};
+const LINE=4,SLOTS=2,HIT=1,MISS=100,results={};
+let pat='order',i,slots,used,hits,misses,time,log,last,fresh,timer=null;
+const $=id=>document.getElementById(id);
+const hx=n=>n.toString(16).toUpperCase().padStart(2,'0');
+const range=l=>'0x'+hx(l*LINE)+'–0x'+hx(l*LINE+LINE-1);
+function reset(){stop();i=0;slots=Array(SLOTS).fill(null);used=Array(SLOTS).fill(-1);hits=misses=time=0;log=[];last=null;fresh=-1;render(PATS[pat].intro+' Press Step or Play.');}
+function step(){
+ const R=PATS[pat].reads;if(i>=R.length)return;
+ const a=R[i],l=Math.floor(a/LINE);let s=slots.indexOf(l),msg;fresh=-1;
+ if(s>=0){hits++;time+=HIT;log[i]='hit';msg='Read 0x'+hx(a)+': <b>hit</b>. Its line, '+range(l)+', is already in the cache, so the read takes about 1 ns.';}
+ else{
+  misses++;time+=MISS;log[i]='miss';s=slots.indexOf(null);let ev=null;
+  if(s<0){s=used.indexOf(Math.min(...used));ev=slots[s];}
+  slots[s]=l;fresh=s;
+  msg='Read 0x'+hx(a)+': <b>miss</b>. The CPU waits about 100 ns while the whole line '+range(l)+' is copied from RAM into the cache'+(ev===null?'.':', replacing line '+range(ev)+', the one used least recently.');
+ }
+ used[s]=i;last=a;i++;
+ if(i===R.length){results[pat]=time;stop();msg+='<br>Finished: '+hits+' hits and '+misses+' misses, '+time.toLocaleString('en')+' ns in total.';}
+ render(msg);
+}
+function stop(){if(timer)clearInterval(timer);timer=null;$('play').textContent='Play';}
+function play(){if(timer){stop();return;}if(i>=PATS[pat].reads.length)reset();timer=setInterval(step,700);$('play').textContent='Pause';step();}
+function render(msg){
+ const R=PATS[pat].reads;
+ $('pats').innerHTML=Object.keys(PATS).map(k=>'<button data-p="'+k+'" class="'+(k===pat?'on':'')+'">'+PATS[k].name+'</button>').join('');
+ $('reads').innerHTML=R.map((a,j)=>'<span class="chip '+(log[j]||'')+(j===i?' next':'')+'">'+hx(a)+'</span>').join('');
+ $('cache').innerHTML=slots.map((l,s)=>'<div class="slot'+(s===fresh?' new':'')+'"><div class="lbl">'+(l===null?'empty':'line '+range(l))+'</div><div class="cells">'+[0,1,2,3].map(k=>l===null?'<span class="cell empty">··</span>':'<span class="cell'+(l*LINE+k===last?' cur':'')+'">'+hx(l*LINE+k)+'</span>').join('')+'</div></div>').join('');
+ let h='';
+ for(let l=0;l<8;l++){h+='<div class="line'+(slots.includes(l)?' cached':'')+(fresh>=0&&slots[fresh]===l?' new':'')+'">'+[0,1,2,3].map(k=>'<span class="cell'+(l*LINE+k===last?' cur':'')+'">'+hx(l*LINE+k)+'</span>').join('')+'</div>';}
+ $('ram').innerHTML=h;
+ $('hits').textContent=hits;$('misses').textContent=misses;$('time').textContent=time.toLocaleString('en');
+ $('msg').innerHTML=msg;
+ const ks=Object.keys(PATS).filter(k=>k in results);
+ $('resh').hidden=!ks.length;
+ $('res').innerHTML=ks.map(k=>'<span>'+PATS[k].name+'</span><div class="bar" style="width:'+Math.max(2,results[k]/1600*100)+'%"></div><b>'+results[k].toLocaleString('en')+' ns</b>').join('');
+ $('step').disabled=i>=R.length;
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.p){pat=b.dataset.p;reset();}
+ else if(b.id==='step'){stop();step();}
+ else if(b.id==='play')play();
+ else if(b.id==='reset')reset();
+});
+reset();
+</script>
+</body></html>

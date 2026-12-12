@@ -6,7 +6,7 @@ import path from "node:path";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { run } from "../child.js";
 import { isFolderPage, type PageNode, type SpaceInfo, type TreeFilter } from "../content.js";
-import { cleanLabelNames } from "../frontmatter.js";
+import { cleanLabelNames, splitFrontmatter } from "../frontmatter.js";
 import { loadLabelSet, type LabelDef } from "../labels.js";
 import { createRenderer, noteSegments, type Section } from "../markdown.js";
 import { parseNotes } from "../notes.js";
@@ -98,9 +98,15 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     }
   }
 
+  /**
+   * A page, or the folder listing, a slug names. `visit` is for a page the
+   * person opened, rather than one drawn again after a change made on it: it
+   * gets the script that counts it as visited, unless it is a space's home
+   * page, or has no id to count it by.
+   */
   async function renderPage(
     slug: string,
-    options: { notice?: ViewNotice } = {}
+    options: { notice?: ViewNotice; visit?: boolean } = {}
   ): Promise<{ status: number; html: string }> {
     const [spaces, titles, ids, page] = await Promise.all([
       content.spaces(),
@@ -192,6 +198,7 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       underArchived,
       notice: options.notice,
       username: username,
+      visit: options.visit === true && page.slug !== spaceKey && Boolean(page.data.id),
     });
     return { status: 200, html };
   }
@@ -240,6 +247,10 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     // back to the raw "_instructions" leaf.
     const isInstructions = isInstructionsSlug(page.slug);
     const spaceTitle = spaces.find((s) => s.key === spaceKey)?.title ?? spaceKey;
+    // Its editor shows only the text the LLM is sent: the header above it holds
+    // a title and an id that no one needs to see or change, and a save keeps it
+    // as it is on disk.
+    const raw = options.raw ?? page.raw;
 
     const html = editLayout({
       siteTitle: siteTitle,
@@ -252,7 +263,7 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       title: isInstructions
         ? `${spaceTitle} instructions`
         : titles.get(page.slug) ?? fallbackTitle,
-      raw: options.raw ?? page.raw,
+      raw: isInstructions ? splitFrontmatter(raw).body : raw,
       error: options.error,
       notice: options.notice,
       username: username,

@@ -1,10 +1,10 @@
 // Release CI only: checks a KB25 that install.sh / install.ps1 has just
 // installed with KB25_YES=1 KB25_NO_BROWSER=1. The viewer must answer without
-// a login, the chat must report its engines, the MCP server must list its
-// tools, the licenses must be there, the launcher must exist, KB25's window
-// must start the server, close with the power button, stop the server when it
-// quits and restart on an update, and removal must clean up while leaving the
-// pages alone.
+// a login, the new knowledge base must hold the example space, the chat must
+// report its engines, the MCP server must list its tools, the licenses must be
+// there, the launcher must exist, KB25's window must start the server, close
+// with the power button, stop the server when it quits and restart on an
+// update, and removal must clean up while leaving the pages alone.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -34,6 +34,12 @@ for (let i = 0; i < 120 && !response; i++) {
 assert.ok(response, "the viewer never answered");
 assert.equal(response.status, 200, "the viewer should open without a login");
 console.log(`viewer: HTTP ${response.status} on port ${env.PORT}`);
+
+// The new knowledge base got the example space, which the server added as it
+// started, before it answered.
+assert.ok(fs.existsSync(path.join(env.KB_DIR, "how-computers-work", "index.md")), "the example space is missing");
+assert.ok(!fs.existsSync(path.join(env.KB_DIR, ".kb25", "add-example")), "the example space's marker was left behind");
+console.log("example space: added");
 
 // 2. The chat reports both engines. A runner has neither installed, so this
 // checks that the bundled chat code loads and can look for them.

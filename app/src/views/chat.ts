@@ -1,3 +1,4 @@
+import { MAX_ATTACHMENT_BYTES, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_IMAGES, MAX_VIEW_BYTES } from "../chat.js";
 import { IMAGE_ACCEPT } from "../gallery.js";
 import { escapeHtml } from "./html.js";
 
@@ -40,7 +41,11 @@ export function chatDrawer(slug: string): string {
   <div class="chat-history" data-chat-history hidden></div>
   <div class="chat-setup" data-chat-setup hidden></div>
   <div class="chat-log" data-chat-log></div>
-  <div class="chat-activity" data-chat-activity role="status" hidden></div>
+  <div class="chat-activity" data-chat-activity hidden>
+    <button type="button" class="chat-activity-line" data-chat-steps-toggle aria-expanded="false" disabled>
+      <span class="chat-activity-text" data-chat-activity-text role="status"></span>
+    </button>
+  </div>
   <div class="chat-drop" data-chat-drop hidden>Drop images or PDFs to attach them</div>
   <form class="chat-form" data-chat-form>
     <div class="chat-composer">
@@ -89,6 +94,11 @@ export function chatDrawer(slug: string): string {
  * the server has no way to shrink an image, and a screenshot is often more
  * than Claude takes.
  *
+ * The limits on what a message carries are the server's (chat.ts), written
+ * into this script, and a file that would go over one is left out when it is
+ * attached, not refused once the message is sent: what is attached can then
+ * always be sent (feedback #124).
+ *
  * A passage selected on a page goes with the next message too ("Add to
  * chat", which NOTES_SCRIPT offers on a selection): its words, the page and
  * heading it is from, and the text either side of it, so that the model knows
@@ -107,6 +117,8 @@ export const CHAT_SCRIPT = `
   const setup = $("[data-chat-setup]");
   const history = $("[data-chat-history]");
   const activity = $("[data-chat-activity]");
+  const activityLine = $("[data-chat-activity-text]");
+  const stepsToggle = $("[data-chat-steps-toggle]");
   const form = $("[data-chat-form]");
   const input = $("[data-chat-input]");
   const pages = $("[data-chat-pages]");
@@ -128,10 +140,11 @@ export const CHAT_SCRIPT = `
   // The person's choices (the engine, its model and effort, Write to KB) are
   // kept in localStorage, for every window and every launch. The chat itself
   // (the drawer open or closed, the thread open, the message being written
-  // and its passages) is kept in sessionStorage, which this window alone
-  // reads: it outlasts going to another page, and a new launch of crescent
-  // starts with the drawer closed, on a new chat, with the earlier ones in
-  // the history (feedback #120).
+  // and its passages, the turn's steps listed or not) is kept in
+  // sessionStorage, which this window alone reads: it outlasts going to
+  // another page, and a new launch of crescent starts with the drawer
+  // closed, on a new chat, with the earlier ones in the history (feedback
+  // #120).
   const keep = (storage) => ({
     get(key) {
       try { return storage().getItem("kb25.chat." + key); } catch { return null; }
@@ -231,8 +244,11 @@ export const CHAT_SCRIPT = `
   // a PDF, and for an image a URL to show it by and the copy for the model (a
   // promise of a JPEG, or of null).
   let attachments = [];
-  const MAX_IMAGES = 10;
-  const MAX_DOCUMENTS = 5;
+  const MAX_IMAGES = ${MAX_IMAGES};
+  const MAX_DOCUMENTS = ${MAX_DOCUMENTS};
+  const MAX_DOCUMENT_BYTES = ${MAX_DOCUMENT_BYTES};
+  const MAX_ATTACHMENT_BYTES = ${MAX_ATTACHMENT_BYTES};
+  const MAX_VIEW_BYTES = ${MAX_VIEW_BYTES};
   // The passages going with the next message, in the order they were added,
   // each with the words written before it (\`lead\`), since the one before or
   // the start; the box holds the words after the last. Kept with the draft as
@@ -303,19 +319,124 @@ export const CHAT_SCRIPT = `
     busy = on;
     sendBtn.hidden = on;
     stopBtn.hidden = !on;
+    clearInterval(ticker);
+    ticker = on ? setInterval(tick, 1000) : null;
     if (on) return;
     setActivity("");
+    setSteps([]);
+    // A turn that kept its steps made them a message of the thread (attach);
+    // one that left none takes them with its line.
+    if (stepBlock) stepBlock.remove();
+    stepBlock = null;
     // CHANGES_SCRIPT holds its reload while a turn runs.
     document.dispatchEvent(new Event("kb25:chat-idle"));
   }
 
   function setActivity(text) {
-    activity.textContent = text;
+    activityLine.textContent = text;
     activity.hidden = !text;
   }
 
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const scrollDown = () => { log.scrollTop = log.scrollHeight; };
+
+  // A turn's tool calls, oldest first, in the log under its question and
+  // over its reply (feedback #130): a row saying how long the turn worked,
+  // which opens and closes them, and the list, each step joined to the next.
+  // The running turn's are \`steps\`, each { state, text } at its place in
+  // the turn (the server's step events, chat.ts), in \`stepBlock\`, which
+  // the activity line opens and closes too, and whose row counts the time
+  // up from the turn's question; when the turn ends the block stays, as the
+  // steps message the thread keeps, with the time the turn took. Whether
+  // steps are open is kept for the window, so a list left open stays open
+  // from page to page and turn to turn; a past turn's row opens or closes
+  // that turn's alone.
+  let steps = [];
+  let stepBlock = null;
+  let turnStart = 0;
+  let ticker = null;
+  const stepsOpen = () => session.get("steps") === "1";
+
+  // "42s", "1m 5s", "1h 2m".
+  function duration(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    if (s < 60) return s + "s";
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + "m" + (s % 60 ? " " + (s % 60) + "s" : "");
+    return Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+  }
+
+  // A finished turn's row; one kept before turns were timed says only Steps.
+  const workedFor = (took) => (typeof took === "number" ? "Worked for " + duration(took) : "Steps");
+
+  function tick() {
+    if (stepBlock) stepBlock.firstChild.textContent = "Working for " + duration(Date.now() - turnStart);
+  }
+
+  function stepsBlock(open, label) {
+    const block = el("div", "chat-steps");
+    const head = el("button", "chat-steps-head", label);
+    head.type = "button";
+    const list = el("ol", "chat-steps-list");
+    block.append(head, list);
+    head.addEventListener("click", () => {
+      if (block === stepBlock) return toggleSteps();
+      openBlock(block, list.hidden);
+    });
+    openBlock(block, open);
+    return block;
+  }
+
+  function openBlock(block, open) {
+    block.lastChild.hidden = !open;
+    block.firstChild.setAttribute("aria-expanded", String(open));
+  }
+
+  function fillBlock(block, list) {
+    block.lastChild.replaceChildren(
+      ...list.map((step) => {
+        const item = el("li", "", step.text);
+        item.dataset.state = step.state;
+        return item;
+      })
+    );
+  }
+
+  function setSteps(list) {
+    steps = list;
+    drawSteps();
+  }
+
+  function setStep(step) {
+    steps[step.n] = { state: step.state, text: step.text };
+    drawSteps();
+  }
+
+  function drawSteps() {
+    const stick = nearBottom();
+    const list = steps.filter(Boolean);
+    const open = !!list.length && stepsOpen();
+    if (stepBlock) {
+      fillBlock(stepBlock, list);
+      stepBlock.hidden = !list.length;
+      openBlock(stepBlock, open);
+      tick();
+    }
+    stepsToggle.disabled = !list.length;
+    stepsToggle.setAttribute("aria-expanded", String(open));
+    stepsToggle.title = list.length ? (open ? "Hide the steps" : "Show the steps this turn has taken") : "";
+    if (stick) scrollDown();
+  }
+
+  function toggleSteps() {
+    const open = !stepsOpen();
+    session.set("steps", open ? "1" : null);
+    drawSteps();
+    // Opened, it shows, though the log was being read lower down.
+    if (open && stepBlock && stepBlock.isConnected) stepBlock.scrollIntoView({ block: "nearest" });
+  }
+
+  stepsToggle.addEventListener("click", toggleSteps);
 
   function showEmpty() {
     const empty = el("div", "chat-empty");
@@ -543,6 +664,10 @@ export const CHAT_SCRIPT = `
       const reply = el("div", "chat-msg chat-assistant prose");
       reply.append(...new DOMParser().parseFromString(message.html, "text/html").body.childNodes);
       node.append(reply);
+    } else if (message.role === "steps") {
+      const block = stepsBlock(stepsOpen(), workedFor(message.took));
+      fillBlock(block, message.steps || []);
+      node.append(block);
     } else if (message.role === "report") {
       node.append(reportCard(message.changes));
     } else if (message.role === "error") {
@@ -579,11 +704,21 @@ export const CHAT_SCRIPT = `
     setBusy(true);
     let into = next || pane;
     let pending = !!next;
+    // The turn's question, which its steps go under.
+    let question = null;
     const say = (text) => {
       if (pending) next.activity = text;
       else setActivity(text);
     };
+    const step = (event) => {
+      if (pending) next.steps[event.n] = { state: event.state, text: event.text };
+      else setStep(event);
+    };
     say("Thinking…");
+    // The stream replays every step from the first; out of sight, the list
+    // the last page left stands until it has.
+    if (pending) next.steps = [];
+    else setSteps([]);
     const es = new EventSource("/_chat/threads/" + threadId + "/events");
     source = es;
     let seen = false;
@@ -597,6 +732,8 @@ export const CHAT_SCRIPT = `
         pending = false;
         // The line first, then the log to its end above it (see restoreView).
         setActivity(next.activity);
+        if (question && stepBlock) question.after(stepBlock);
+        setSteps(next.steps);
         settle(next);
         into = pane;
         return;
@@ -616,6 +753,11 @@ export const CHAT_SCRIPT = `
       seen = true;
       if (event.type === "user") {
         renderMessage(event.message, into);
+        question = into.node.lastChild;
+        turnStart = Date.parse(event.message.at) || Date.now();
+        // Out of sight, the block the last page drew stays in view until live.
+        if (!stepBlock) stepBlock = stepsBlock(false, "");
+        if (!pending) question.after(stepBlock);
       } else if (event.type === "text") {
         if (!streaming) {
           streaming = el("div", "chat-msg chat-assistant chat-streaming");
@@ -624,6 +766,16 @@ export const CHAT_SCRIPT = `
         streaming.textContent += event.text;
       } else if (event.type === "activity") {
         say(event.text);
+      } else if (event.type === "step") {
+        step(event);
+      } else if (event.type === "message" && event.message.role === "steps" && stepBlock && question) {
+        // The turn's steps as the thread keeps them: the block stays where it is.
+        into.messages.push(event.message);
+        fillBlock(stepBlock, event.message.steps || []);
+        stepBlock.firstChild.textContent = workedFor(event.message.took);
+        stepBlock.hidden = false;
+        question.after(stepBlock);
+        stepBlock = null;
       } else if (event.type === "message") {
         if (event.message.role === "assistant" && streaming) {
           streaming.remove();
@@ -704,7 +856,8 @@ export const CHAT_SCRIPT = `
             messages: pane.messages,
             streaming: typing ? typing.textContent : "",
             running: busy,
-            activity: activity.textContent,
+            activity: activityLine.textContent,
+            steps,
             // Null at the end of the log, where the next page opens it too.
             scroll: nearBottom() ? null : log.scrollTop,
           }
@@ -735,6 +888,12 @@ export const CHAT_SCRIPT = `
       const next = { thread: threadId, node: document.createDocumentFragment(), messages: [] };
       if (thread) {
         for (const message of thread.messages) renderMessage(message, next);
+        // A running turn's steps, under its question and over its reply.
+        if (thread.running) {
+          const asked = thread.messages[thread.messages.length - 1];
+          turnStart = Date.parse(asked && asked.at) || Date.now();
+          next.node.append((stepBlock = stepsBlock(false, "")));
+        }
         if (thread.streaming) next.node.append(el("div", "chat-msg chat-assistant chat-streaming", thread.streaming));
       }
       // The activity line goes up first: it takes its height from the log, so
@@ -744,6 +903,7 @@ export const CHAT_SCRIPT = `
       if (thread && thread.running) {
         setBusy(true);
         setActivity(thread.activity);
+        setSteps(Array.isArray(thread.steps) ? thread.steps : []);
       }
       settle(next);
       if (thread && typeof thread.scroll === "number") log.scrollTop = thread.scroll;
@@ -842,8 +1002,8 @@ export const CHAT_SCRIPT = `
     if (since.length) draftImages.set(attachments.map((item) => item.file));
   }
 
-  // Take what was picked or dropped: images and PDFs, each up to its limit,
-  // and say what was left out.
+  // Take what was picked or dropped: each image and PDF the message still
+  // has room for, by count and by size, and say what was left out.
   function attachFiles(files) {
     const list = Array.from(files || []);
     const pdfs = list.filter(isPdf);
@@ -851,19 +1011,50 @@ export const CHAT_SCRIPT = `
     const others = list.filter((file) => !isPdf(file) && !isImage(file));
     // Codex can't read a PDF, so a Codex chat leaves them out (feedback #57).
     const codex = (threadEngine || chosenEngine()) === "codex";
-    const imageRoom = Math.max(0, MAX_IMAGES - attachments.filter((item) => !item.pdf).length);
-    const pdfRoom = codex ? 0 : Math.max(0, MAX_DOCUMENTS - attachments.filter((item) => item.pdf).length);
-    for (const file of images.slice(0, imageRoom).concat(pdfs.slice(0, pdfRoom))) attachments.push(attachment(file));
+    const weight = (items) => items.reduce((sum, item) => sum + item.file.size, 0);
+    let imageCount = attachments.filter((item) => !item.pdf).length;
+    let pdfCount = attachments.length - imageCount;
+    let bytes = weight(attachments);
+    let pdfBytes = weight(attachments.filter((item) => item.pdf));
+    let tooManyImages = false;
+    let tooManyPdfs = false;
+    const overPdfBytes = [];
+    const overBytes = [];
+    for (const file of codex ? images : images.concat(pdfs)) {
+      const pdf = isPdf(file);
+      if (!pdf && imageCount >= MAX_IMAGES) tooManyImages = true;
+      else if (pdf && pdfCount >= MAX_DOCUMENTS) tooManyPdfs = true;
+      else if (pdf && pdfBytes + file.size > MAX_DOCUMENT_BYTES) overPdfBytes.push(file.name);
+      else if (bytes + file.size > MAX_ATTACHMENT_BYTES) overBytes.push(file.name);
+      else {
+        attachments.push(attachment(file));
+        bytes += file.size;
+        if (pdf) {
+          pdfCount += 1;
+          pdfBytes += file.size;
+        } else {
+          imageCount += 1;
+        }
+      }
+    }
     renderAttachments();
     draftImages.set(attachments.map((item) => item.file));
     const problems = [];
+    const leftOut = (names) => names.join(", ") + (names.length === 1 ? " was" : " were") + " left out.";
+    const megabytes = (limit) => Math.round(limit / (1024 * 1024)) + " MB";
     if (others.length) {
       const names = others.map((file) => file.name).join(", ");
       problems.push("Only images and PDFs can be attached; " + names + (others.length === 1 ? " is neither." : " are neither."));
     }
-    if (images.length > imageRoom) problems.push("A message can take " + MAX_IMAGES + " images at most.");
+    if (tooManyImages) problems.push("A message can take " + MAX_IMAGES + " images at most.");
     if (codex && pdfs.length) problems.push("PDFs work only with Claude Code for now, so they were left out.");
-    else if (pdfs.length > pdfRoom) problems.push("A message can take " + MAX_DOCUMENTS + " PDFs at most.");
+    else if (tooManyPdfs) problems.push("A message can take " + MAX_DOCUMENTS + " PDFs at most.");
+    if (overPdfBytes.length) {
+      problems.push("A message can send the model " + megabytes(MAX_DOCUMENT_BYTES) + " of PDFs at most, so " + leftOut(overPdfBytes));
+    }
+    if (overBytes.length) {
+      problems.push("A message can take " + megabytes(MAX_ATTACHMENT_BYTES) + " of attachments at most, so " + leftOut(overBytes));
+    }
     if (problems.length) showError(problems.join(" "));
   }
 
@@ -1077,12 +1268,14 @@ export const CHAT_SCRIPT = `
     if (effortPicker.value) data.append("effort", effortPicker.value);
     if (quoting.length) data.append("parts", JSON.stringify(parts));
     const copies = await Promise.all(sending.map((item) => item.copy));
-    // The n-th image's copy is "view-<n>", counting images only.
+    // The n-th image's copy is "view-<n>", counting images only. One too big
+    // for the model would be dropped by the server, and could take the
+    // message over what it reads, so it stays here.
     let n = 0;
     sending.forEach((item, at) => {
       if (item.pdf) return data.append("document", item.file, item.file.name);
       data.append("image", item.file, item.file.name);
-      if (copies[at]) data.append("view-" + n, copies[at], "view.jpg");
+      if (copies[at] && copies[at].size <= MAX_VIEW_BYTES) data.append("view-" + n, copies[at], "view.jpg");
       n += 1;
     });
     let res = null;

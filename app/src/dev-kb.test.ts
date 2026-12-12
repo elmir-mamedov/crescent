@@ -3,10 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { installedKbDir, resetDevKb, sameDir, SEED_DIR } from "./dev-kb.js";
-import { parsePage } from "./frontmatter.js";
-import { extractSections } from "./markdown.js";
-import { parseNotes } from "./notes.js";
-import { git, makeTempKb } from "./test-helpers.js";
+import { assertSpacesResolve, git, makeTempKb } from "./test-helpers.js";
 
 const seedSpaces = fs
   .readdirSync(SEED_DIR, { withFileTypes: true })
@@ -14,59 +11,8 @@ const seedSpaces = fs
   .map((entry) => entry.name)
   .sort();
 
-/** Every Markdown page in the sample KB, with the space it is in. */
-function seedPages(): { space: string; file: string; raw: string }[] {
-  return seedSpaces.flatMap((space) =>
-    fs
-      .readdirSync(path.join(SEED_DIR, space), { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-      .map((entry) => {
-        const file = path.join(entry.parentPath, entry.name);
-        return { space, file, raw: fs.readFileSync(file, "utf8") };
-      })
-  );
-}
-
 test("the sample KB's links, images, labels and notes all resolve", () => {
-  const pages = seedPages().map((page) => ({ ...page, ...parsePage(page.raw, page.file) }));
-  const byId = new Map<string, (typeof pages)[number]>();
-  for (const page of pages) {
-    assert.ok(page.data.id, `${page.file} has no id`);
-    assert.ok(!byId.has(page.data.id!), `${page.file} reuses the id ${page.data.id}`);
-    byId.set(page.data.id!, page);
-  }
-
-  let links = 0;
-  let notes = 0;
-  for (const page of pages) {
-    for (const [, id, anchor] of page.body.matchAll(/\[\[id:([a-z0-9]+)(?:#([^\]|]+))?(?:\|[^\]]*)?\]\]/g)) {
-      links++;
-      const target = byId.get(id);
-      assert.ok(target, `${page.file} links to a missing page ${id}`);
-      if (anchor) {
-        const anchors = extractSections(target.body).map((section) => section.anchor);
-        assert.ok(anchors.includes(anchor), `${page.file} links to a missing section ${id}#${anchor}`);
-      }
-    }
-    for (const [, asset] of page.body.matchAll(/\]\((_assets\/[^\s)]+)/g)) {
-      assert.ok(fs.existsSync(path.join(SEED_DIR, page.space, asset)), `${page.file} shows a missing ${asset}`);
-    }
-    const palette = fs.existsSync(path.join(SEED_DIR, page.space, "_labels.json"))
-      ? JSON.parse(fs.readFileSync(path.join(SEED_DIR, page.space, "_labels.json"), "utf8")).labels.map(
-          (label: { name: string }) => label.name
-        )
-      : [];
-    for (const label of page.data.labels ?? []) {
-      assert.ok(palette.includes(label), `${page.file} has the label ${label}, which ${page.space} has no colour for`);
-    }
-    for (const note of parseNotes(page.body)) {
-      notes++;
-      assert.ok(!note.id.startsWith("@"), `a note in ${page.file} has no id`);
-      const below = page.body.slice(page.body.indexOf(`id=${note.id}`)).replace(/\s+/g, " ");
-      assert.ok(note.quote && below.includes(note.quote), `a note in ${page.file} quotes text that isn't on the page`);
-    }
-  }
-  assert.ok(links > 0 && notes > 0, "found no links or notes to check");
+  assertSpacesResolve(SEED_DIR);
 });
 
 test("resetDevKb makes each sample space a git repo with one commit", async () => {

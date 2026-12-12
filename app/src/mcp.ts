@@ -1,5 +1,22 @@
 #!/usr/bin/env node
 
+/**
+ * crescent's MCP server: the tools an agent reads and writes the KB with, in
+ * Claude Code, the Claude app and the viewer's own chat. A release bundles it
+ * into mcp.mjs, which an installed copy registers with Claude Code and the
+ * Claude app, and which its chat runs too, so a release is how a fix here
+ * reaches people. A change they must restart Claude to load gets an update
+ * message (update-messages.ts).
+ *
+ * How to write pages is said here, to every client: in the server's
+ * instructions, the page-writing tools' descriptions and read_me
+ * (read-me.ts), which every update replaces. crescent ships no skill: Cowork
+ * and the Claude app take their skills from the person's Claude account,
+ * which crescent can't reach, so a rule in a skill would reach Claude Code
+ * alone. The page-writing tools pass a page's math through math-normalize.ts
+ * before it is saved.
+ */
+
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";

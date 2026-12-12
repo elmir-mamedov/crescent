@@ -16,7 +16,7 @@
 import type { PageNode } from "./content.js";
 import { PROSE_STYLE, threadReadMeToken } from "./read-me.js";
 import { threadInstructionsNonce } from "./space-instructions.js";
-import { IMAGE_FORMATS, imageFileName } from "./gallery.js";
+import { GALLERY_BODY_LIMIT, IMAGE_FORMATS, imageFileName } from "./gallery.js";
 import {
   isEffortName,
   isModelName,
@@ -33,6 +33,7 @@ import {
   threadTitle,
   type ChatMessage,
   type ChatQuote,
+  type ChatStep,
   type ChatStore,
   type MessagePart,
   type ChatThread,
@@ -98,6 +99,8 @@ export type RunEvent =
   | { type: "text"; text: string }
   /** What the turn is doing right now: "Reading demo/intro…". */
   | { type: "activity"; text: string }
+  /** One of the turn's tool calls, sent again each time it changes (turnSteps). */
+  | ({ type: "step" } & TurnStep)
   /** A finished message — the reply, the report, an error — as stored. */
   | { type: "message"; message: ChatMessage }
   | { type: "done" };
@@ -213,7 +216,7 @@ export const MAX_IMAGES = 10;
  * The largest copy of an image shown to the model. It goes base64-encoded,
  * which grows it by a third, and Claude takes no image over 5 MB.
  */
-const MAX_VIEW_BYTES = 3_500_000;
+export const MAX_VIEW_BYTES = 3_500_000;
 
 /** Why a message's images are refused, or null when they can all be attached. */
 export function imagesRefusal(images: readonly IncomingImage[]): string | null {
@@ -253,6 +256,25 @@ export function documentsRefusal(documents: readonly IncomingDocument[]): string
     return `The PDFs are over ${limit} MB together, the most a message can send the model. Attach fewer, or smaller ones.`;
   }
   return null;
+}
+
+/**
+ * The most a message's images and PDFs may weigh together, as they were
+ * attached: what the gallery takes in one upload, so that any image attached
+ * can be put on a page. The model's copies of the images don't count, since
+ * the drawer draws them only once an image is attached. The drawer is told
+ * this limit and leaves out a file that would go over it, so that what it has
+ * attached can always be sent (feedback #124).
+ */
+export const MAX_ATTACHMENT_BYTES = GALLERY_BODY_LIMIT;
+
+/** What a message whose attachments weigh too much is told, by send() or by the route. */
+export const ATTACHMENTS_TOO_BIG = `The attachments are over ${Math.round(MAX_ATTACHMENT_BYTES / (1024 * 1024))} MB together. Attach fewer, or smaller ones.`;
+
+/** Why a message's images and PDFs are refused for what they weigh together, or null. */
+export function attachmentsRefusal(images: readonly IncomingImage[], documents: readonly IncomingDocument[]): string | null {
+  const bytes = [...images, ...documents].reduce((sum, file) => sum + file.bytes.length, 0);
+  return bytes > MAX_ATTACHMENT_BYTES ? ATTACHMENTS_TOO_BIG : null;
 }
 
 /** The most passages one message may quote. */
@@ -446,7 +468,8 @@ export function makeChat(deps: ChatDeps): Chat {
       return { ok: false, status: 400, error: "The message is empty." };
     }
     if (text.length > MAX_MESSAGE_LENGTH) return { ok: false, status: 400, error: "The message is too long." };
-    const refusal = imagesRefusal(images) ?? documentsRefusal(documents) ?? quotesRefusal(quotes);
+    const refusal =
+      imagesRefusal(images) ?? documentsRefusal(documents) ?? attachmentsRefusal(images, documents) ?? quotesRefusal(quotes);
     if (refusal) return { ok: false, status: 400, error: refusal };
     if (input.model !== undefined && !isModelName(input.model)) {
       return { ok: false, status: 400, error: "Not a model name." };
@@ -559,7 +582,7 @@ export function makeChat(deps: ChatDeps): Chat {
             save();
           }
         });
-        for (const message of finishMessages(outcome, run.stopped, pages, now(), engine.name)) {
+        for (const message of finishMessages(outcome, run.stopped, pages, at, now(), engine.name)) {
           thread.messages.push(message);
           emit(run, { type: "message", message });
         }
@@ -595,8 +618,11 @@ export function makeChat(deps: ChatDeps): Chat {
     choice: { model?: string; effort?: string; images?: string[]; documents?: { name: string; file: string }[] },
     onStarted: (sessionId: string) => void
   ): Promise<TurnOutcome> {
+    // One list for the whole turn, so a second attempt's steps follow the first's.
+    const steps = turnSteps();
+    const taken: TurnStep[] = [];
     const attempt = async (sessionId: string | undefined): Promise<TurnOutcome> => {
-      const outcome: TurnOutcome = { texts: [], streamed: "", calls: [], code: null, stderr: "" };
+      const outcome: TurnOutcome = { texts: [], streamed: "", calls: [], steps: taken, code: null, stderr: "" };
       const byId = new Map<string, ToolCall>();
       const activity = activityLine();
       let breakBefore = false;
@@ -625,6 +651,10 @@ export function makeChat(deps: ChatDeps): Chat {
         onEvent: (event: AgentEvent) => {
           const line = activity(event);
           if (line) emit(run, { type: "activity", text: line });
+          for (const step of steps(event)) {
+            taken[step.n] = step;
+            emit(run, { type: "step", ...step });
+          }
           switch (event.type) {
             case "init":
               onStarted(event.sessionId);
@@ -721,23 +751,32 @@ interface TurnOutcome {
   /** Everything streamed, the unfinished last block included. */
   streamed: string;
   calls: ToolCall[];
+  /** The turn's steps as they stand, by `n`. */
+  steps: TurnStep[];
   result?: Extract<AgentEvent, { type: "result" }>;
   code: number | null;
   stderr: string;
 }
 
 /**
- * The messages a finished turn leaves: the report of what it wrote, then its
- * reply (after a write, the caveat that goes with the report), then any failure.
+ * The messages a finished turn leaves: the steps it took and how long it ran
+ * (from `started`, its question), the report of what it wrote, then its
+ * reply (after a write, the caveat that goes with the report), then any
+ * failure.
  */
 function finishMessages(
   outcome: TurnOutcome,
   stopped: boolean,
   pages: PageNode[],
+  started: string,
   at: string,
   engineName: string
 ): ChatMessage[] {
   const messages: ChatMessage[] = [];
+  if (outcome.steps.length) {
+    const took = Math.max(0, Date.parse(at) - Date.parse(started)) || 0;
+    messages.push({ role: "steps", steps: outcome.steps.map(endedStep), took, at });
+  }
   const changes = resolveChanges(pageChanges(outcome.calls), pages);
   if (changes.length > 0) messages.push({ role: "report", changes, at });
   // A stopped turn keeps what it had said, though its last block never finished.
@@ -1016,6 +1055,101 @@ export function activityText(name: string, input: Record<string, unknown>): stri
 }
 
 /**
+ * One tool call of a turn, as the list behind the drawer's activity line
+ * shows it: the n-th call the turn made, counting from 0, and what it did.
+ */
+export interface TurnStep {
+  n: number;
+  state: "running" | "done" | "failed";
+  text: string;
+}
+
+/**
+ * The steps of one turn, worked out from its events as they arrive: every
+ * tool call it makes, in the order it starts. A call is named as the
+ * activity line names it while it runs ("Reading demo/a…"), and once it has
+ * returned, in the past tense ("Read demo/a") or as failed ("Reading demo/a
+ * failed"). Like the line, it takes thinking to mean every call before has
+ * returned, though a result that comes after can still say one failed.
+ *
+ * Feed it each event; it returns the steps the event changed. The latest of
+ * each by `n` is the whole list.
+ */
+export function turnSteps(): (event: AgentEvent) => TurnStep[] {
+  const steps = new Map<string, TurnStep & { line: string }>();
+  const answered = new Set<string>();
+  // The step with this line and state: sent when either changed.
+  const set = (id: string, line: string, state: TurnStep["state"]): TurnStep[] => {
+    const step = steps.get(id);
+    const text = stepText(line, state);
+    if (step && step.state === state && step.text === text) return [];
+    const n = step?.n ?? steps.size;
+    steps.set(id, { n, state, text, line });
+    return [{ n, state, text }];
+  };
+  const call = (id: string, name: string, input: Record<string, unknown>): TurnStep[] => {
+    const step = steps.get(id);
+    if (answered.has(id) || (step && step.state !== "running")) return [];
+    return set(id, activityText(name, input), "running");
+  };
+  return (event) => {
+    switch (event.type) {
+      case "tool_call":
+        return call(event.id, event.name, event.input);
+      case "assistant":
+        return event.blocks.flatMap((block) => (block.type === "tool_use" ? call(block.id, block.name, block.input) : []));
+      case "tool_result": {
+        const step = steps.get(event.toolUseId);
+        if (!step || answered.has(event.toolUseId)) return [];
+        answered.add(event.toolUseId);
+        return set(event.toolUseId, step.line, event.isError ? "failed" : "done");
+      }
+      case "thinking":
+        return [...steps].flatMap(([id, step]) => (step.state === "running" ? set(id, step.line, "done") : []));
+      default:
+        return [];
+    }
+  };
+}
+
+/** The verbs activityText opens with, in the past tense, for a call that has returned. */
+const PAST: Record<string, string> = {
+  Searching: "Searched",
+  Reading: "Read",
+  Looking: "Looked",
+  Writing: "Wrote",
+  Creating: "Created",
+  Adding: "Added",
+  Deleting: "Deleted",
+  Updating: "Updated",
+  Annotating: "Annotated",
+  Moving: "Moved",
+  Archiving: "Archived",
+  Restoring: "Restored",
+  // "Working…": a call the line has no words for.
+  Working: "Used a tool",
+};
+
+/**
+ * A step as the thread keeps it, once its turn is over: one still running
+ * then was cut short ("Stopped reading demo/a").
+ */
+export function endedStep(step: TurnStep): ChatStep {
+  if (step.state !== "running") return { state: step.state, text: step.text };
+  const bare = step.text.replace(/…$/, "");
+  return { state: "stopped", text: `Stopped ${bare.charAt(0).toLowerCase()}${bare.slice(1)}` };
+}
+
+/** A step's text from its activity line: as it is while running, else over. */
+function stepText(line: string, state: TurnStep["state"]): string {
+  if (state === "running") return line;
+  const bare = line.replace(/…$/, "");
+  if (state === "failed") return `${bare} failed`;
+  const verb = bare.split(" ", 1)[0];
+  return (PAST[verb] ?? verb) + bare.slice(verb.length);
+}
+
+/**
  * The pages a turn changed, and the images and files it added, wrote or
  * deleted, from its successful kb25 write calls, one entry each in the order
  * first touched. A page created and then edited counts as created, and a file
@@ -1135,12 +1269,15 @@ export type ChatMessageView =
   | {
       role: "user";
       text: string;
+      /** When it was sent: the drawer times the turn it starts from it. */
+      at: string;
       forcePages: boolean;
       images?: { name: string; href: string }[];
       documents?: { name: string; href: string }[];
       parts?: ({ text: string } | { quote: { text: string; title: string; href: string; section?: string } })[];
     }
   | { role: "assistant"; html: string }
+  | { role: "steps"; steps: ChatStep[]; took: number }
   | { role: "report"; changes: (PageChange & { href: string | null })[] }
   | { role: "error"; text: string };
 
@@ -1170,6 +1307,7 @@ export function messageView(
       return {
         role: "user",
         text: message.text,
+        at: message.at,
         forcePages: message.forcePages,
         ...(message.images?.length && { images: message.images.map((name) => ({ name, href: options.image(name) })) }),
         ...(message.documents?.length && {
@@ -1181,6 +1319,8 @@ export function messageView(
       };
     case "assistant":
       return { role: "assistant", html: options.render(message.text) };
+    case "steps":
+      return { role: "steps", steps: message.steps, took: message.took };
     case "report":
       return {
         role: "report",

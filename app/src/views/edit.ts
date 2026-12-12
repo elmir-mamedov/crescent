@@ -29,6 +29,8 @@ export interface EditView {
    * Set when this is a space's instructions file. Swaps the slug-rename field
    * (renaming it would break the mechanism that finds it) for a character
    * counter, since the text is re-sent to the LLM on space-scoped tool results.
+   * `raw` is then the file's body alone, posted back as `body`: the header
+   * above it is plumbing, which the save keeps as it is on disk.
    */
   instructions?: { cap: number; spaceTitle: string };
 }
@@ -106,6 +108,12 @@ export function editLayout(v: EditView): string {
     </div>`
     : "";
 
+  // A browser drops a newline that directly follows <textarea>, so one is put
+  // there for it to drop: a body that opens with a blank line keeps it, and a
+  // save that changes nothing stays a no-op.
+  const textarea = `<textarea id="markdown" name="${v.instructions ? "body" : "markdown"}" spellcheck="false">
+${escapeHtml(v.raw)}</textarea>`;
+
   return `<!doctype html>
 <html lang="en">
 ${renderHead(`Edit ${escapeHtml(v.title)} · ${escapeHtml(v.siteTitle)}`, SIDEBAR_RENDER_HOLD)}
@@ -128,8 +136,8 @@ ${sidebarHtml(v.siteTitle, v.spaces, v.spaceKey, v.tree, v.activeSlug, false, v.
   ${instructionsHint}
   <form class="editor" method="post" action="/_edit${pagePath}">
     ${slugField}
-    <label class="editor-label" for="markdown">Markdown</label>
-    <textarea id="markdown" name="markdown" spellcheck="false">${escapeHtml(v.raw)}</textarea>
+    <label class="editor-label" for="markdown">${v.instructions ? "Instructions" : "Markdown"}</label>
+    ${textarea}
     <div class="form-actions">
       <button class="button primary" type="submit">Save</button>
       <a class="button secondary" href="${pagePath}">Cancel</a>
@@ -161,9 +169,9 @@ const EDITOR_SCRIPT = `
 /**
  * Live character count for the space-instructions editor.
  *
- * Counts the body only — the frontmatter is plumbing, and it is the body that is
- * delivered to the LLM and measured against the cap. Warns rather than blocks:
- * a hard stop mid-thought is worse than a clear number.
+ * The editor holds the body alone, which is what is delivered to the LLM and
+ * measured against the cap. Warns rather than blocks: a hard stop mid-thought
+ * is worse than a clear number.
  */
 const INSTRUCTIONS_COUNT_SCRIPT = `
 (() => {
@@ -173,16 +181,8 @@ const INSTRUCTIONS_COUNT_SCRIPT = `
   if (!area || !out || !capEl) return;
   const cap = parseInt(capEl.textContent, 10) || 2000;
 
-  // Every escape below is doubled because this is a template literal: a
-  // single-backslash escape collapses into a real newline on emit and breaks
-  // both the regex and the surrounding script. Same trap as NOTES_SCRIPT.
-  const bodyOf = (raw) => {
-    const match = /^---\\r?\\n[\\s\\S]*?\\r?\\n---\\r?\\n?/.exec(raw);
-    return (match ? raw.slice(match[0].length) : raw).trim();
-  };
-
   const render = () => {
-    const chars = bodyOf(area.value).length;
+    const chars = area.value.trim().length;
     const over = chars > cap;
     out.textContent = over
       ? chars + " characters — " + (chars - cap) + " over the " + cap + " limit. The extra will be cut when it reaches the LLM."
