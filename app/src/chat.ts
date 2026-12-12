@@ -174,7 +174,10 @@ export interface Chat {
   subscribe(id: string, listener: (event: RunEvent) => void): (() => void) | null;
   /** False when nothing was running. */
   stop(id: string): boolean;
-  /** Delete a thread that is not running, and the images attached to it. */
+  /**
+   * Delete a thread that is not running, the images attached to it, and the
+   * engine's own log of its conversation.
+   */
   remove(id: string): Promise<boolean>;
   /** Where an image attached to one of a thread's messages is, or null. */
   imageFile(id: string, name: string): Promise<string | null>;
@@ -702,6 +705,23 @@ export function makeChat(deps: ChatDeps): Chat {
     return lost ? attempt(undefined) : first;
   }
 
+  /**
+   * Have the engine delete its logs of a deleted thread, which hold its
+   * conversation and a copy of every image attached to it. Its sessions are
+   * the one it resumes and the one its first turn asked for under the
+   * thread's id, which Claude Code may have started though the turn ended
+   * before saying so. Nothing here stops the thread being deleted.
+   */
+  async function forget(thread: ChatThread): Promise<void> {
+    const engine = deps.engines.find((candidate) => candidate.id === thread.engine);
+    const ids = [...new Set([thread.sessionId ?? thread.id, thread.id])];
+    try {
+      await engine?.forget?.(ids, deps.workDir);
+    } catch {
+      // The thread is gone either way.
+    }
+  }
+
   return {
     status,
     async list() {
@@ -726,7 +746,10 @@ export function makeChat(deps: ChatDeps): Chat {
     },
     async remove(id) {
       if (runs.has(id)) return false;
-      return deps.store.remove(id);
+      const thread = await deps.store.get(id);
+      if (!(await deps.store.remove(id))) return false;
+      if (thread) await forget(thread);
+      return true;
     },
     imageFile: (id, name) => deps.store.imageFile(id, name),
     documentFile: (id, name) => deps.store.documentFile(id, name),

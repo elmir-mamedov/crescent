@@ -925,6 +925,45 @@ test("attached images are kept with the thread, named to the agent by path, and 
   });
 });
 
+test("feedback #52: deleting a chat has its engine forget its sessions, and still deletes it when that fails", async () => {
+  // A session of the engine's own naming, as Codex's are.
+  const session = "5e551011-0000-7000-8000-000000000000";
+  const forgotten: { ids: readonly string[]; dir: string }[] = [];
+  const forget: Engine["forget"] = async (ids, dir) => {
+    forgotten.push({ ids, dir });
+  };
+  await withChat(
+    [{ events: [{ type: "init", sessionId: session }, result("")] }],
+    async ({ chat, kbDir }) => {
+      await chat.send(ID, { text: "hi", forcePages: false });
+      await finished(chat, ID);
+      assert.equal(await chat.remove(ID), true);
+      assert.deepEqual(forgotten, [{ ids: [session, ID], dir: path.join(kbDir, "work") }]);
+      assert.equal(await chat.remove(ID), false);
+      assert.equal(forgotten.length, 1);
+    },
+    OK,
+    undefined,
+    { forget }
+  );
+
+  const failing: Engine["forget"] = async () => {
+    throw new Error("EACCES");
+  };
+  await withChat(
+    [{ events: [INIT, result("")] }],
+    async ({ chat }) => {
+      await chat.send(ID, { text: "hi", forcePages: false });
+      await finished(chat, ID);
+      assert.equal(await chat.remove(ID), true);
+      assert.equal(await chat.thread(ID), null);
+    },
+    OK,
+    undefined,
+    { forget: failing }
+  );
+});
+
 test("a message can be images alone, titled by their names", async () => {
   await withChat([{ events: [INIT, result("")] }], async ({ chat, fake }) => {
     const sent = await chat.send(ID, { text: " ", forcePages: false, images: [{ name: "Screenshot.png", type: "image/png", bytes: PNG }] });
