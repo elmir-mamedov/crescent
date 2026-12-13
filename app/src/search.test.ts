@@ -356,6 +356,23 @@ test("a body hit reports the section it was found under", async () => {
   }
 });
 
+test("a term in a link's address earlier on the page does not place the match", async () => {
+  const kb: TempKb = await makeTempKb();
+  try {
+    const content = await seed(kb.dir);
+    await content.createPage(
+      "docs",
+      "Runbook",
+      "## Sources\n\nSee [the policy](https://example.com/retention-policy).\n\n## Retention\n\nkeep for 30 days\n"
+    );
+
+    const [hit] = await searchPages(content, "retention", { space: "docs" });
+    assert.deepEqual(hit.section, { anchor: "retention", text: "Retention" });
+  } finally {
+    await kb.cleanup();
+  }
+});
+
 test("the reported anchor is the one the renderer gives that heading", async () => {
   const kb: TempKb = await makeTempKb();
   try {
@@ -439,6 +456,56 @@ test("searchPages excerpts the page's text, not its Markdown", async () => {
     const [hit] = await searchPages(content, "entanglement", { space: "docs", excerptLead: 24 });
     assert.equal(hit.title, "Entangled pairs");
     assert.equal(hit.excerpt, "...fail: see Bell tests. Entanglement still can't carry a message. Year Who");
+  } finally {
+    await kb.cleanup();
+  }
+});
+
+test("feedback #101: searchPages matches the page's text, never the Markdown syntax around it", async () => {
+  const kb: TempKb = await makeTempKb();
+  try {
+    const content = await seed(kb.dir);
+    const target = await content.createPage("docs", "Bell tests", "body");
+    const body = [
+      `See [[id:${target.id}]] and [the paper](https://example.com/aspect-1982).`,
+      "",
+      "::: details Show the setup",
+      "Polarisers at two angles.",
+      ":::",
+      "",
+      "![Detector](_assets/detector-diagram.png)",
+    ].join("\n");
+    await content.createPage("docs", "Experiments", body);
+
+    // Link ids, block markers, addresses and asset paths are not on the page.
+    for (const syntax of ["[[id", target.id!, ":::", "details", "example.com", "aspect-1982", "_assets", "detector-diagram"]) {
+      const slugs = (await searchPages(content, syntax, { space: "docs" })).map((hit) => hit.slug);
+      assert.ok(!slugs.includes("docs/experiments"), `"${syntax}" found the page by its syntax`);
+    }
+    // What the page shows for them still is: a link's title and text, a block's summary, an image's alt text.
+    for (const shown of ["bell tests", "the paper", "show the setup", "polarisers", "detector"]) {
+      const slugs = (await searchPages(content, shown, { space: "docs" })).map((hit) => hit.slug);
+      assert.ok(slugs.includes("docs/experiments"), `"${shown}" did not find the page`);
+    }
+  } finally {
+    await kb.cleanup();
+  }
+});
+
+test("feedback #101: a link reads as its target's current title, after the target is renamed", async () => {
+  const kb: TempKb = await makeTempKb();
+  try {
+    const content = await seed(kb.dir);
+    const target = await content.createPage("docs", "Bell tests", "body");
+    await content.createPage("docs", "Experiments", `See [[id:${target.id}]].`);
+    const finds = async (query: string) =>
+      (await searchPages(content, query, { space: "docs" })).some((hit) => hit.slug === "docs/experiments");
+    assert.equal(await finds("bell"), true);
+
+    const raw = await content.loadRaw(target.slug);
+    await content.updateRaw(target.slug, raw!.raw.replace(/^title: .*$/m, "title: CHSH inequality"));
+    assert.equal(await finds("chsh"), true);
+    assert.equal(await finds("bell"), false);
   } finally {
     await kb.cleanup();
   }

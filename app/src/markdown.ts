@@ -1344,9 +1344,9 @@ export function countDiagrams(body: string): number {
  * have no text to read and are left out; a formula in a sentence reads as its
  * TeX, as in a heading (`inlineText`).
  *
- * The typographer stays off, so quotes and dashes are the ones the source has.
- * Search matches the source, and a query typed with a straight apostrophe has
- * to find its place in the excerpt to be highlighted there.
+ * The typographer stays off, so quotes and dashes are the ones the source has:
+ * a query typed with a straight apostrophe has to find its place in the text
+ * to match it, and in the excerpt to be highlighted there.
  */
 export function plainText(
   body: string,
@@ -1354,14 +1354,44 @@ export function plainText(
   currentSlug = "",
   resolveIdSlug: (id: string) => string | undefined = () => undefined
 ): string {
+  return plainTextBlocks(body, resolveTitle, currentSlug, resolveIdSlug)
+    .map((block) => block.text)
+    .join(" ");
+}
+
+/** A run of a body's text as `plainText` reads it, with the line it starts on. */
+export interface TextBlock {
+  /** 0-based line within the body, as `Section.line` counts. */
+  line: number;
+  /** Its words, whitespace collapsed; never empty. */
+  text: string;
+}
+
+/**
+ * `plainText`, kept in the pieces it is read from, each with the body line it
+ * starts on: what search matches, so that a match can be placed under its
+ * heading without reading the Markdown of the lines around it. A table cell
+ * has no line of its own and takes its row's.
+ */
+export function plainTextBlocks(
+  body: string,
+  resolveTitle: (slug: string) => string | undefined = () => undefined,
+  currentSlug = "",
+  resolveIdSlug: (id: string) => string | undefined = () => undefined
+): TextBlock[] {
   const md = createRenderer(resolveTitle, currentSlug, resolveIdSlug).set({ typographer: false });
-  const parts: string[] = [];
+  const blocks: TextBlock[] = [];
+  let line = 0;
   for (const token of md.parse(body.replace(/\r\n?/g, "\n"), {})) {
-    if (token.type === "inline") parts.push(inlineText(token));
-    else if (token.type === "code_block") parts.push(token.content);
-    else if (token.type === "fence" && !isMermaidFence(token)) parts.push(token.content);
+    if (token.map) line = token.map[0];
+    let text = "";
+    if (token.type === "inline") text = inlineText(token);
+    else if (token.type === "code_block") text = token.content;
+    else if (token.type === "fence" && !isMermaidFence(token)) text = token.content;
+    text = text.replace(/\s+/g, " ").trim();
+    if (text) blocks.push({ line, text });
   }
-  return parts.join(" ").replace(/\s+/g, " ").trim();
+  return blocks;
 }
 
 /** A block anchor as attributes, for renderers that build their own open tag. */
