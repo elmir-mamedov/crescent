@@ -120,15 +120,25 @@ export const SIDEBAR_SHOW_BUTTON = `<button type="button" class="sidebar-show" d
  * every view is a page load of its own, and put on <html> as `sidebar-hidden`
  * from <head> (head.ts), before the body paints, so a page opened with the
  * sidebar hidden never shows it first. One click handler on the document
- * serves every [data-sidebar-toggle].
+ * serves every [data-sidebar-toggle]. A page Back or Forward puts back from
+ * the back/forward cache takes the stored choice again, not the sidebar it
+ * was left with (feedback #129).
  */
 export const SIDEBAR_STATE_SCRIPT = `
 (() => {
   const KEY = "kb25.sidebar";
   const root = document.documentElement;
-  try {
-    if (localStorage.getItem(KEY) === "hidden") root.classList.add("sidebar-hidden");
-  } catch (e) {}
+  const wear = () => {
+    try {
+      root.classList.toggle("sidebar-hidden", localStorage.getItem(KEY) === "hidden");
+    } catch (e) {}
+  };
+  wear();
+  // Put back from the back/forward cache, a page has the sidebar as it was
+  // left, though it may have been hidden or shown since on another page.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) wear();
+  });
   document.addEventListener("click", (event) => {
     const target = event.target;
     const button = target && target.closest ? target.closest("[data-sidebar-toggle]") : null;
