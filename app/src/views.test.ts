@@ -4534,7 +4534,9 @@ function sidebarStateScript(html: string): string {
 
 /**
  * Runs the sidebar's state script against a stand-in document and storage,
- * starting from `stored`, and returns a click to send and what to look at.
+ * starting from `stored`, and returns a click to send, a pageshow to send
+ * (`persisted` when the page is put back from the back/forward cache), the
+ * storage, and what to look at.
  */
 function sidebarRig(stored: string | null) {
   const store = new Map<string, string>(stored === null ? [] : [["kb25.sidebar", stored]]);
@@ -4544,11 +4546,18 @@ function sidebarRig(stored: string | null) {
     documentElement: {
       classList: {
         add: (c: string) => void classes.add(c),
-        toggle: (c: string) => (classes.has(c) ? (classes.delete(c), false) : (classes.add(c), true)),
+        toggle: (c: string, force?: boolean) =>
+          (force ?? !classes.has(c)) ? (classes.add(c), true) : (classes.delete(c), false),
       },
     },
     addEventListener: (type: string, fn: (event: object) => void) => {
       if (type === "click") onClick = fn;
+    },
+  };
+  let onPageshow: ((event: { persisted: boolean }) => void) | null = null;
+  const window = {
+    addEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => {
+      if (type === "pageshow") onPageshow = fn;
     },
   };
   const localStorage = {
@@ -4556,14 +4565,15 @@ function sidebarRig(stored: string | null) {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   };
-  new Function("document", "localStorage", sidebarStateScript(layout(pageView())))(document, localStorage);
+  new Function("window", "document", "localStorage", sidebarStateScript(layout(pageView())))(window, document, localStorage);
   const click = (onToggle: boolean) => {
     let prevented = false;
     const target = { closest: (sel: string) => (onToggle && sel === "[data-sidebar-toggle]" ? {} : null) };
     onClick?.({ target, preventDefault: () => (prevented = true) });
     return prevented;
   };
-  return { click, hidden: () => classes.has("sidebar-hidden"), stored: () => store.get("kb25.sidebar") ?? null };
+  const pageshow = (persisted: boolean) => onPageshow?.({ persisted });
+  return { click, pageshow, store, hidden: () => classes.has("sidebar-hidden"), stored: () => store.get("kb25.sidebar") ?? null };
 }
 
 test("sidebar: hidden or shown by a button in its top row and one in the corner", () => {
@@ -4599,6 +4609,21 @@ test("sidebar: the choice is kept from page to page, before the page paints", ()
 
   const hidden = sidebarRig("hidden");
   assert.equal(hidden.hidden(), true, "a page opened after hiding it starts hidden");
+});
+
+test("feedback #129: a page Back puts back has the sidebar as it was left since, not as it was", () => {
+  const rig = sidebarRig(null);
+  assert.equal(rig.hidden(), false);
+  // Hidden on another page, then Back.
+  rig.store.set("kb25.sidebar", "hidden");
+  rig.pageshow(false);
+  assert.equal(rig.hidden(), false, "a page that loads has taken the choice already");
+  rig.pageshow(true);
+  assert.equal(rig.hidden(), true);
+  // Shown again elsewhere, and Back again.
+  rig.store.delete("kb25.sidebar");
+  rig.pageshow(true);
+  assert.equal(rig.hidden(), false);
 });
 
 test("sidebar: half a screen keeps it beside the page, and the page beside the chat once it is hidden", () => {
