@@ -3850,9 +3850,11 @@ test("views: the open chat comes back as the last page left it, and the server's
   assert.match(script, /if \(session\.get\("open"\) === "1"\) \{\s*setOpen\(true\);\s*restoreView\(\);\s*start\(false\);/);
   assert.match(script, /if \(!view \|\| \(thread \? thread\.id : null\) !== threadId\) return;/);
   // A loaded thread is drawn out of sight and put in the log at once, never
-  // by emptying the log first.
+  // by emptying the log first. Only a page put back from the cache empties
+  // it, forgetting what it drew, and draws it again before it paints.
   assert.match(script, /log\.replaceChildren\(next\.node\);/);
-  assert.doesNotMatch(script, /log\.replaceChildren\(\);/);
+  assert.equal(script.match(/log\.replaceChildren\(\);/g)?.length, 1);
+  assert.match(script.match(/function forget\(\) \{[\s\S]*?\n  \}/)?.[0] ?? "", /log\.replaceChildren\(\);/);
   // A running turn's replay goes with it, until the stream says it is live.
   assert.match(script, /if \(thread\.running\) return attach\(next\);/);
   assert.match(script, /if \(event\.type === "live"\) \{\s*if \(!pending\) return;\s*pending = false;[^}]*?setActivity\(next\.activity\);\s*if \(question && stepBlock\) question\.after\(stepBlock\);\s*setSteps\(next\.steps\);\s*settle\(next\);/);
@@ -3862,6 +3864,104 @@ test("views: the open chat comes back as the last page left it, and the server's
   assert.match(script, /if \(thread && thread\.running\) \{\s*setBusy\(true\);\s*setActivity\(thread\.activity\);\s*setSteps\([^;]*\);\s*\}\s*settle\(next\);/);
   // A thread asked for after another is not drawn over by the first.
   assert.match(script, /if \(ticket !== loads\) return;/);
+});
+
+test("feedback #129: a page Back puts back draws the chat as the window has it, not as it was left", () => {
+  const html = layout(pageView());
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  // forget, show, the pageshow listener and the first show, run against the
+  // window's storage and stand-ins for the rest of the script.
+  const tail = script.match(/\n  function forget\(\) \{[\s\S]*?\n  show\(\);\n/)?.[0] ?? "";
+  assert.ok(tail, "the script ends with forget, show and its listener");
+  const calls: string[] = [];
+  const stored = new Map<string, string>([["open", "1"], ["thread", "earlier"]]);
+  const session = {
+    get: (key: string) => stored.get(key) ?? null,
+    set: (key: string, value: string | null) => (value === null ? stored.delete(key) : stored.set(key, value)),
+  };
+  const listeners = new Map<string, (event: { persisted: boolean }) => void>();
+  const node = () => ({ hidden: false, textContent: "" });
+  const env = {
+    calls,
+    session,
+    saved: { get: () => null },
+    window: { addEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => listeners.set(type, fn) },
+    log: { ...node(), replaceChildren: () => calls.push("log emptied") },
+    titleEl: { ...node(), textContent: "An earlier chat" },
+    engineLabel: node(),
+    enginePicker: node(),
+    runRow: node(),
+    history: { ...node(), hidden: false },
+    setup: node(),
+    form: node(),
+    input: { value: "" },
+    URL: { revokeObjectURL: (url: string) => calls.push("revoke " + url) },
+  };
+  const page = new Function(
+    "env",
+    `const { calls, session, saved, window, log, titleEl, engineLabel, enginePicker, runRow, history, setup, form, input, URL } = env;
+    let loads = 0;
+    let loaded = true;
+    let engines = [{ id: "claude" }];
+    let threadId = session.get("thread");
+    let threadEngine = "claude";
+    let shownThread = "earlier";
+    let pane = { node: log, messages: [{ role: "user" }] };
+    let attachments = [{ url: "blob:image" }];
+    const closeSource = () => calls.push("closeSource");
+    const setBusy = (on) => calls.push("setBusy " + on);
+    const renderAttachments = () => calls.push("renderAttachments " + attachments.length);
+    const setPages = (on) => calls.push("setPages " + on);
+    const restoreImages = () => calls.push("restoreImages");
+    const restoreQuotes = () => calls.push("restoreQuotes");
+    const setOpen = (open) => calls.push("setOpen " + open);
+    const restoreView = () => calls.push("restoreView " + threadId);
+    const start = (fresh) => calls.push("start " + fresh);
+    ${tail}
+    return () => ({ loads, loaded, engines, threadId, threadEngine, shownThread, pane, attachments });`
+  )(env) as () => Record<string, unknown>;
+  // The page loads with the drawer open on a chat, drawn before it paints.
+  assert.deepEqual(calls, ["setPages false", "restoreImages", "restoreQuotes", "setOpen true", "restoreView earlier", "start false"]);
+  // On the next page the drawer is closed, a new chat started and a message
+  // begun; then Back puts the first page back as it was left.
+  stored.delete("open");
+  stored.set("thread", "later");
+  stored.set("draft", "Half a question");
+  calls.length = 0;
+  listeners.get("pageshow")?.({ persisted: false });
+  assert.deepEqual(calls, [], "a page that loads has drawn the drawer already");
+  listeners.get("pageshow")?.({ persisted: true });
+  // It stops following the turn it followed, lets go of the files it drew
+  // (the window keeps them), and draws the drawer closed, as the window has it.
+  assert.deepEqual(calls, [
+    "closeSource",
+    "setBusy false",
+    "log emptied",
+    "revoke blob:image",
+    "renderAttachments 0",
+    "setPages false",
+    "restoreImages",
+    "restoreQuotes",
+    "setOpen false",
+  ]);
+  const state = page();
+  assert.equal(state.threadId, "later");
+  assert.equal(state.loaded, false);
+  assert.deepEqual(state.engines, []);
+  assert.equal(state.threadEngine, null);
+  assert.equal(state.shownThread, null);
+  assert.deepEqual(state.pane, { node: env.log, messages: [] });
+  assert.deepEqual(state.attachments, []);
+  assert.equal(state.loads, 1, "a thread still loading is not drawn");
+  assert.equal(env.input.value, "Half a question");
+  assert.equal(env.titleEl.textContent, "New chat");
+  assert.equal(env.history.hidden, true);
+  assert.equal(stored.get("thread"), "later");
+  // Left open elsewhere, the drawer comes back open, on the window's chat.
+  stored.set("open", "1");
+  calls.length = 0;
+  listeners.get("pageshow")?.({ persisted: true });
+  assert.deepEqual(calls.slice(-3), ["setOpen true", "restoreView later", "start false"]);
 });
 
 test("views: a turn's steps open in the log, under its question, and stay with the thread", () => {
