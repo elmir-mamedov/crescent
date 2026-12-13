@@ -2283,6 +2283,35 @@ test("pages are dark until the reader picks a theme", () => {
   assert.doesNotMatch(html.slice(0, html.indexOf("</head>")), /systemDark/);
 });
 
+test("feedback #129: a page Back puts back wears the theme picked since, not the one it was left in", () => {
+  const head = layout(pageView()).split("</head>")[0];
+  const script = [...head.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('"kb:theme"'));
+  assert.ok(script, "the theme script is in <head>");
+  const store = new Map<string, string>([["kb:theme", "dark"]]);
+  const root = { dataset: {} as Record<string, string> };
+  const listeners = new Map<string, (event: { persisted: boolean }) => void>();
+  let drawn = 0;
+  const window = {
+    __renderMermaid: () => (drawn += 1),
+    addEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => listeners.set(type, fn),
+  };
+  const document = { documentElement: root, addEventListener: () => {} };
+  const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  new Function("window", "document", "localStorage", script)(window, document, localStorage);
+  assert.equal(root.dataset.theme, "dark");
+  drawn = 0;
+  // Switched to light on another page, then Back.
+  store.set("kb:theme", "light");
+  listeners.get("pageshow")?.({ persisted: false });
+  assert.equal(root.dataset.theme, "dark", "a page that loads has worn the theme already");
+  listeners.get("pageshow")?.({ persisted: true });
+  assert.equal(root.dataset.theme, "light");
+  assert.equal(drawn, 1, "its diagrams are drawn again in it");
+  // Put back in the theme it already wears, it draws nothing again.
+  listeners.get("pageshow")?.({ persisted: true });
+  assert.equal(drawn, 1);
+});
+
 test("headings get a scroll margin, and smooth scrolling stays off", () => {
   const html = layout(pageView());
   assert.match(html, /\.prose :is\(h1,h2,h3,h4,h5,h6\)\{scroll-margin-top:28px\}/);
