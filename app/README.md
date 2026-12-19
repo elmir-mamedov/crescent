@@ -190,17 +190,26 @@ npm run mcp
 
 Read tools:
 
-- `kb_list_spaces` — returns the spaces (top-level containers). Supports `filter`.
+- `kb_list_spaces` — returns the spaces (top-level containers).
 - `kb_get_space_instructions` — reads a space's standing instructions and its
   write token.
-- `kb_list_pages` — returns the navigation tree. Supports `filter`:
-  `live`, `archived`, or `all`, and `space`.
+- `kb_list_pages` — returns the navigation tree. Supports `space`.
 - `kb_get_page` — reads one page by slug. Supports `format`: `parsed` or `raw`.
-  The parsed form lists the page's `sections` with the anchor each heading links by.
+  The parsed form lists the page's `sections` with the anchor each heading links by,
+  and as `archivedLinks` the links on it that lead into the archive.
 - `kb_list_notes` — returns the inline notes left on pages. Supports `slug`,
-  `space`, `kind`, `filter` and `limit`.
+  `space`, `kind` and `limit`.
 - `kb_search` — searches titles, slugs, tags, summaries, and Markdown body text.
   A body hit also reports the `section` it fell under.
+
+These see live pages only: `kb_get_page` refuses a page in the archive (an
+archived page, or one an archived page, folder or space holds). The archive has
+tools of its own, for work that is about it, which read_me's `archive` module
+says how to use:
+
+- `kb_list_archive` — lists the pages in the archive. Supports `space`.
+- `kb_search_archive` — searches them as `kb_search` searches the live ones.
+- `kb_get_archived_page` — reads one, as `kb_get_page` reads a live one.
 
 Write tools (auto-commit to Git):
 
@@ -237,7 +246,7 @@ Prompts (commands the person runs; the model cannot call them):
 
 Resources:
 
-- `kb://page/{+slug}` — read raw Markdown for a page as `text/markdown`.
+- `kb://page/{+slug}` — read raw Markdown for a live page as `text/markdown`.
 
 Example Claude / Claude Desktop config:
 

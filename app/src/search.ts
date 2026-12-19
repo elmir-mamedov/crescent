@@ -248,18 +248,22 @@ function clamp(text: string, start: number): string {
  * own landing page, which `Content.spaceTree` deliberately omits — in the sidebar
  * that page is the one sitting at the top of the switcher, so leaving it
  * unsearchable is surprising.
+ *
+ * `archived` is the archive, what the live tree leaves out (`archivedIndex`).
+ * The archived tree is not: it also holds the live pages an archived one sits
+ * under, to place it, and misses a live page under an archived folder.
  */
 async function candidates(
   content: Content,
   filter: TreeFilter,
   space?: string
 ): Promise<PageNode[]> {
-  const top = await content.tree(filter);
-  if (!space) return flatten(top);
-
-  const key = content.spaceKeyOf(space);
+  const archive = filter === "archived" ? await content.archivedIndex() : null;
+  const top = await content.tree(archive ? "all" : filter);
+  const key = space ? content.spaceKeyOf(space) : "";
   const node = key ? top.find((n) => n.slug === key) : undefined;
-  return node ? flatten([node]) : [];
+  const nodes = !space ? flatten(top) : node ? flatten([node]) : [];
+  return archive ? nodes.filter((n) => archive.has(n.slug)) : nodes;
 }
 
 export async function searchPages(

@@ -24,4 +24,6 @@ export const UPDATE_MESSAGES: Readonly<Record<string, string>> = {
     "Claude knows crescent by its name from this version on: in the Claude app, its connection, listed as kb25 until now, is called crescent, so Claude may ask you again before it first uses it.",
   "0.24.0":
     "If you use crescent from the Claude app or Claude Code, restart it to use this version there: quit the Claude app completely and open it again, and start a new Claude Code session. Until then, crescent's write-up command, which has Claude answer by writing pages instead of in the chat, won't be there.",
+  "0.27.0":
+    "If you use crescent from the Claude app or Claude Code, restart it to use this version there: quit the Claude app completely and open it again, and start a new Claude Code session. From this version on, Claude leaves your archived pages alone unless you ask about the archive, and until you restart it can still go through them during ordinary work.",
 };

@@ -1047,11 +1047,17 @@ export function activityText(name: string, input: Record<string, unknown>): stri
     case `${KB}kb_list_pages`:
     case `${KB}kb_list_notes`:
       return "Looking through the KB…";
+    case `${KB}kb_search_archive`:
+      return or(str("query"), (query) => `Searching the archive for ${quoted(query)}…`, "Searching the archive…");
+    case `${KB}kb_list_archive`:
+      return "Looking through the archive…";
     case `${KB}kb_get_space_instructions`:
       return "Reading the space's instructions…";
     case `${KB}kb_get_page`:
       // An empty slug is the home page; a missing one has not arrived yet.
       return typeof input.slug === "string" ? `Reading ${input.slug || "the home page"}…` : "Reading a page…";
+    case `${KB}kb_get_archived_page`:
+      return or(str("slug"), (slug) => `Reading ${slug} in the archive…`, "Reading an archived page…");
     case `${KB}kb_create_page`:
       return or(str("title"), (title) => `Writing ${quoted(title)}…`, "Writing a page…");
     case `${KB}kb_create_folder`:

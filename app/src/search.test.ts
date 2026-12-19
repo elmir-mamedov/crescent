@@ -256,6 +256,24 @@ test("searchPages honours the archive filter", async () => {
   }
 });
 
+test("an archived search covers the archive: not the live page above it, but a live one inside it", async () => {
+  const kb: TempKb = await makeTempKb();
+  try {
+    const content = await seed(kb.dir);
+    await content.createPage("docs", "Deploy guide", "# Deploy guide\n");
+    await content.createPage("docs/deploy-guide", "Deploy v1", "# Deploy v1\n");
+    await content.updateArchive("docs/deploy-guide/deploy-v1", true);
+    await content.createFolder("docs", "Old");
+    await content.updateArchive("docs/old", true);
+    await content.createPage("docs/old", "Deploy notes", "# Deploy notes\n");
+
+    const hits = await searchPages(content, "deploy", { filter: "archived" });
+    assert.deepEqual(hits.map((h) => h.slug).sort(), ["docs/deploy-guide/deploy-v1", "docs/old/deploy-notes"]);
+  } finally {
+    await kb.cleanup();
+  }
+});
+
 test("searchPages sorts by score then title, and honours limit", async () => {
   const kb: TempKb = await makeTempKb();
   try {
