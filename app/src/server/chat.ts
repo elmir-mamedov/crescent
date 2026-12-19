@@ -135,12 +135,13 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: ServerContex
    * can't send anything anywhere by being shown.
    */
   async function chatViews(id: string, messages: ChatMessage[]): Promise<ChatMessageView[]> {
-    const [titles, ids, pages] = await Promise.all([
+    const [titles, ids, archived, pages] = await Promise.all([
       content.titleIndex(),
       content.idIndex(),
+      content.archivedIndex(),
       content.tree("all").then(flatten),
     ]);
-    const md = createRenderer((s) => titles.get(s), "", (id) => ids.get(id));
+    const md = createRenderer((s) => titles.get(s), "", (id) => ids.get(id), (s) => archived.has(s));
     return messages.map((message) =>
       messageView(message, {
         render: (text) => md.render(text),

@@ -108,10 +108,11 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     slug: string,
     options: { notice?: ViewNotice; visit?: boolean } = {}
   ): Promise<{ status: number; html: string }> {
-    const [spaces, titles, ids, page] = await Promise.all([
+    const [spaces, titles, ids, archived, page] = await Promise.all([
       content.spaces(),
       content.titleIndex(),
       content.idIndex(),
+      content.archivedIndex(),
       content.load(slug),
     ]);
 
@@ -155,7 +156,13 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
 
     // A folder lists pages rather than being one, so only a page counts as opened.
     pageCounter.count("opened", page.slug);
-    const md = createRenderer((s) => titles.get(s), page.slug, (id) => ids.get(id));
+    // A link into the archive says so, unless this page is in it too.
+    const md = createRenderer(
+      (s) => titles.get(s),
+      page.slug,
+      (id) => ids.get(id),
+      archived.has(page.slug) ? undefined : (s) => archived.has(s)
+    );
     // The renderer parks the page's headings on `env` as it goes, so the rail and
     // the HTML it indexes come out of one pass and cannot disagree.
     const env: Record<string, unknown> = {};

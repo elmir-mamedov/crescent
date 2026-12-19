@@ -1326,6 +1326,24 @@ export class Content {
   }
 
   /**
+   * The slugs of every page in the archive: archived itself, or held by an
+   * archived page, folder or space. They are what the live tree leaves out, so
+   * a link to one leads out of the KB people work in.
+   */
+  async archivedIndex(): Promise<Set<string>> {
+    const set = new Set<string>();
+    const collect = (nodes: PageNode[], underArchived: boolean) => {
+      for (const n of nodes) {
+        const archived = underArchived || n.archived;
+        if (archived) set.add(n.slug);
+        collect(n.children, archived);
+      }
+    };
+    collect(await this.tree("all"), false);
+    return set;
+  }
+
+  /**
    * After a page/section changed slug (`oldSlug` → `newSlug`, taking every
    * descendant with it), rewrite links across the whole KB so they follow it.
    * Call this AFTER the on-disk rename, passing the title index captured BEFORE

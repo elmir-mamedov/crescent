@@ -947,6 +947,9 @@ html.has-find.has-tabs .toc{padding-top:58px}
 /* Where a widget stood that tried to open another page (WIDGETS_SCRIPT). */
 .prose .widget-left{margin:0; padding:10px 12px; border:1px dashed var(--line); border-radius:6px; color:var(--muted); font-size:14px}
 .wikilink{border-bottom:1px dotted var(--accent)}
+/* A link into the archive, and the "(archived)" after it (markArchivedLinks in
+   markdown.ts), drawn here so that it stays out of the text a note quotes. */
+.prose .archived-mark::after{content:"(archived)"; margin-left:.3em; color:var(--muted); font-size:.85em}
 /* Inline notes.
    Only annotated blocks become positioning contexts, so an unannotated page
    lays out exactly as it did before this feature existed. The pin sits in the
