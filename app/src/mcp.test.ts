@@ -316,6 +316,100 @@ test("feedback #76: a page write puts its math into $…$ and refuses math that 
   }
 });
 
+test("feedback #135: the archive is out of the everyday tools' sight, and has tools of its own", async () => {
+  const kb = await makeTempKb();
+  const client = new Client({ name: "mcp.test", version: "0" });
+  const README = "archive-read-me";
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = (await client.callTool({ name, arguments: { ...args, i_have_seen_read_me: README } })) as {
+      isError?: boolean;
+      content: { type: string; text: string }[];
+    };
+    return { isError: !!result.isError, text: result.content[0]?.text ?? "" };
+  };
+  const json = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await call(name, args);
+    assert.equal(result.isError, false, `${name}: ${result.text}`);
+    return JSON.parse(result.text);
+  };
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", "tsx", path.join(import.meta.dirname, "mcp.ts")],
+        cwd: path.join(import.meta.dirname, ".."),
+        env: {
+          KB_DIR: kb.dir,
+          XDG_CONFIG_HOME: kb.dir,
+          HOME: kb.dir,
+          PATH: process.env.PATH ?? "",
+          GIT_AUTHOR_NAME: "KB25 Test",
+          GIT_AUTHOR_EMAIL: "test@kb25.local",
+          GIT_COMMITTER_NAME: "KB25 Test",
+          GIT_COMMITTER_EMAIL: "test@kb25.local",
+          KB25_READ_ME_TOKEN: README,
+          ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }),
+        },
+        stderr: "ignore",
+      })
+    );
+    await json("kb_create_space", { title: "Docs" });
+    const old = await json("kb_create_page", { parent: "docs", title: "Old", body: "The retired design, zebra.\n" });
+    await json("kb_create_page", { parent: "docs", title: "Current", body: `Replaces [[id:${old.id}]]. Zebra.\n` });
+    await json("kb_archive_page", { slug: "docs/old" });
+
+    // No everyday tool can be asked to widen into the archive.
+    const { tools } = await client.listTools();
+    for (const name of ["kb_list_spaces", "kb_list_pages", "kb_search", "kb_list_notes", "kb_get_page"]) {
+      const tool = tools.find((t) => t.name === name);
+      assert.ok(tool, name);
+      assert.ok(!("filter" in (tool.inputSchema.properties ?? {})), `${name} still takes a filter`);
+    }
+    const listed = await json("kb_list_pages", { space: "docs" });
+    assert.deepEqual(listed.pages.map((page: { slug: string }) => page.slug), ["docs/current"]);
+    assert.ok(!("archived" in listed.pages[0]));
+    const found = await json("kb_search", { query: "zebra" });
+    assert.deepEqual(found.matches.map((match: { slug: string }) => match.slug), ["docs/current"]);
+
+    // A link into the archive says so, and leads nowhere from here.
+    const current = await json("kb_get_page", { slug: "docs/current" });
+    assert.deepEqual(current.archivedLinks, [{ slug: "docs/old", title: "Old" }]);
+    for (const format of ["parsed", "raw"]) {
+      const refused = await call("kb_get_page", { slug: "docs/old", format });
+      assert.equal(refused.isError, true);
+      assert.match(refused.text, /^Not read: docs\/old is in the archive\./);
+      assert.match(refused.text, /read_me's `archive` module and read it with kb_get_archived_page/);
+    }
+    await assert.rejects(client.readResource({ uri: "kb://page/docs/old" }), /in the archive/);
+
+    // The archive's own tools reach it, and only it.
+    const archive = await json("kb_list_archive", { space: "docs" });
+    assert.deepEqual(
+      archive.pages.map((page: { slug: string; archived?: boolean }) => [page.slug, page.archived]),
+      [["docs/old", true]]
+    );
+    const archivedHits = await json("kb_search_archive", { query: "zebra" });
+    assert.deepEqual(archivedHits.matches.map((match: { slug: string }) => match.slug), ["docs/old"]);
+    const page = await json("kb_get_archived_page", { slug: "docs/old" });
+    assert.match(page.body, /The retired design/);
+    assert.ok(!("archivedLinks" in page));
+    const live = await call("kb_get_archived_page", { slug: "docs/current" });
+    assert.equal(live.isError, true);
+    assert.match(live.text, /^docs\/current is not in the archive: read it with kb_get_page\./);
+
+    // read_me says when that is, in the core and in a module of its own.
+    const first = (await client.callTool({ name: "read_me", arguments: {} })) as { content: { text: string }[] };
+    const core = first.content[0].text;
+    assert.match(core, /## The archive[\s\S]*never to widen a search that came up short/);
+    const module = (await call("read_me", { modules: ["archive"] })).text;
+    assert.match(module, /# Module: archive/);
+    assert.match(module, /kb_get_archived_page reads a page in it/);
+  } finally {
+    await client.close();
+    await kb.cleanup();
+  }
+});
+
 test("the pages an MCP server writes count toward the usage statistics, as the chat's when the chat started it", async () => {
   const kb = await makeTempKb();
   // A person who said yes to statistics, in a checkout that has somewhere to send them.

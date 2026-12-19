@@ -37,7 +37,7 @@ import { splitFrontmatter } from "./frontmatter.js";
 import { parseNotes, type Note, type NoteKind } from "./notes.js";
 import { addAgentNote, resolveAgentNote } from "./note-write.js";
 import { searchPages } from "./search.js";
-import { extractSections } from "./markdown.js";
+import { createRenderer, extractSections } from "./markdown.js";
 import { checkPageMath, type MathCheck } from "./math-normalize.js";
 import { READ_ME_MODULES, readMe } from "./read-me.js";
 import {
@@ -130,7 +130,8 @@ interface ListedPage {
   isSection: boolean;
   /** True when this is a pure container (folder), not a content page. */
   isFolder: boolean;
-  archived: boolean;
+  /** Set only in the archive's own listing, on a page that is in the archive. */
+  archived?: true;
   archivedAt?: string;
   children: ListedPage[];
 }
@@ -141,7 +142,6 @@ interface SearchMatch {
   id?: string;
   title: string;
   path: string;
-  archived: boolean;
   tags: string[];
   summary?: string;
   excerpt: string;
@@ -176,7 +176,12 @@ function pageUri(slug: string): string {
   return `kb://page/${encodeURI(slug)}`;
 }
 
-function listedPage(node: PageNode): ListedPage {
+/**
+ * A tree node as the tools list it. `archive` is given only by the archive's
+ * own tools, which mark the pages in it; the everyday tools see live pages
+ * alone, so they have nothing to mark.
+ */
+function listedPage(node: PageNode, archive?: Set<string>): ListedPage {
   return {
     slug: node.slug,
     id: node.id,
@@ -184,9 +189,8 @@ function listedPage(node: PageNode): ListedPage {
     path: kbRelPath(node.fsPath),
     isSection: node.isSection,
     isFolder: node.isFolder,
-    archived: node.archived,
-    archivedAt: node.archivedAt,
-    children: node.children.map(listedPage),
+    ...(archive?.has(node.slug) && { archived: true as const, archivedAt: node.archivedAt }),
+    children: node.children.map((child) => listedPage(child, archive)),
   };
 }
 
@@ -235,11 +239,29 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function listPages(filter: TreeFilter, space?: string): Promise<ListedPage[]> {
-  const nodes = space
-    ? await content.spaceTree(space, filter)
-    : await content.tree(filter);
-  return nodes.map(listedPage);
+async function listPages(space?: string): Promise<ListedPage[]> {
+  const nodes = space ? await content.spaceTree(space) : await content.tree();
+  return nodes.map((node) => listedPage(node));
+}
+
+/**
+ * The archive as a tree: each page in it, under the live pages that place it.
+ * Everything a page in the archive holds is in the archive too, so a node in
+ * it is kept whole.
+ */
+function pruneToArchive(nodes: PageNode[], archive: Set<string>): PageNode[] {
+  return nodes.flatMap((node) => {
+    if (archive.has(node.slug)) return [node];
+    const children = pruneToArchive(node.children, archive);
+    return children.length ? [{ ...node, children }] : [];
+  });
+}
+
+async function listArchive(space?: string): Promise<ListedPage[]> {
+  const [top, archive] = await Promise.all([content.tree("all"), content.archivedIndex()]);
+  const key = space ? content.spaceKeyOf(space) : "";
+  const nodes = key ? (top.find((n) => n.slug === key)?.children ?? []) : top;
+  return pruneToArchive(nodes, archive).map((node) => listedPage(node, archive));
 }
 
 /**
@@ -259,7 +281,6 @@ async function searchMatches(
     id: hit.id,
     title: hit.title,
     path: kbRelPath(hit.fsPath),
-    archived: hit.archived,
     tags: hit.tags,
     summary: hit.summary,
     excerpt: hit.excerpt,
@@ -295,8 +316,6 @@ async function collectListedNotes(
     },
   }));
 }
-
-const filterSchema = z.enum(["live", "archived", "all"]);
 
 /**
  * Per-space standing orders, and the read-before-write gate around them.
@@ -488,12 +507,12 @@ server.registerTool(
     title: "Read Me First",
     description:
       "Call this first, before any other crescent tool, in every conversation: it is how crescent works and how to behave in it, written by its developers, and it returns the token every other tool requires as `i_have_seen_read_me`. " +
-      "The guide is in modules. The first call returns the core; before a kind of work, call this again with `modules` and your token to get its module: `pages` before writing or changing a page, `math` before writing a formula, `figures` before a diagram, drawing, widget or data table, `notes` before working with inline notes.",
+      "The guide is in modules. The first call returns the core; before a kind of work, call this again with `modules` and your token to get its module: `pages` before writing or changing a page, `math` before writing a formula, `figures` before a diagram, drawing, widget or data table, `notes` before working with inline notes, `archive` only for a request about archived pages.",
     inputSchema: {
       modules: z
         .array(z.enum(READ_ME_MODULES))
         .optional()
-        .describe("The modules for the work ahead: pages, math, figures, notes. Several at once when the work needs them."),
+        .describe("The modules for the work ahead: pages, math, figures, notes, archive. Several at once when the work needs them."),
       i_have_seen_read_me: z
         .string()
         .optional()
@@ -527,21 +546,18 @@ registerTool(
   "kb_list_spaces",
   {
     title: "List KB Spaces",
-    description: "Return the spaces — the top-level containers, each holding a tree of pages.",
-    inputSchema: {
-      filter: filterSchema.optional().describe("Which spaces to include. Defaults to live."),
-    },
+    description: "Return the spaces — the top-level containers, each holding a tree of pages. Archived spaces are left out.",
+    inputSchema: {},
     annotations: {
       readOnlyHint: true,
       openWorldHint: false,
     },
   },
-  async ({ filter }) => {
-    const selectedFilter = filter ?? "live";
-    const instructed = await instructedSpaces(selectedFilter);
+  async () => {
+    const instructed = await instructedSpaces("live");
     return textResult({
       siteTitle: SITE_TITLE,
-      spaces: (await content.spaces(selectedFilter)).map((space) => ({
+      spaces: (await content.spaces()).map(({ archived: _archived, ...space }) => ({
         ...space,
         hasInstructions: instructed.includes(space.key),
       })),
@@ -598,9 +614,8 @@ registerTool(
   {
     title: "List KB Pages",
     description:
-      "Return the knowledge-base navigation tree. Top-level entries are spaces; pass `space` to list one space's pages. Each listed page reports `isFolder` (a pure container, not a content page) and its stable `id` for `[[id:<id>]]` linking.",
+      "Return the knowledge-base navigation tree, archived pages left out. Top-level entries are spaces; pass `space` to list one space's pages. Each listed page reports `isFolder` (a pure container, not a content page) and its stable `id` for `[[id:<id>]]` linking.",
     inputSchema: {
-      filter: filterSchema.optional().describe("Which pages to include. Defaults to live."),
       space: z
         .string()
         .optional()
@@ -611,30 +626,119 @@ registerTool(
       openWorldHint: false,
     },
   },
-  async ({ filter, space }) => {
-    const selectedFilter = filter ?? "live";
+  async ({ space }) => {
     const payload = {
       siteTitle: SITE_TITLE,
-      filter: selectedFilter,
       space: space ?? null,
-      pages: await listPages(selectedFilter, space),
+      pages: await listPages(space),
     };
     if (space) return textResult(await withInstructions(content.spaceKeyOf(space), payload));
-    return textResult({ ...payload, spacesWithInstructions: await instructedSpaces(selectedFilter) });
+    return textResult({ ...payload, spacesWithInstructions: await instructedSpaces("live") });
   }
 );
+
+/** What kb_get_page and the kb://page resource say when a slug is in the archive. */
+function archivedRefusal(slug: string): string {
+  return (
+    `Not read: ${slug} is in the archive. The everyday tools leave it alone: its pages were put away, and what they say may no longer hold, so do not follow a link there. ` +
+    "Only when the person's request is about the archive itself, load read_me's `archive` module and read it with kb_get_archived_page."
+  );
+}
+
+/**
+ * The archived pages a live page links to, so an agent knows which of its
+ * links lead into the archive before it tries one, as a reader sees by the
+ * `(archived)` after them. The page's own renderer finds them.
+ */
+async function archivedLinks(slug: string, body: string, archive: Set<string>) {
+  if (!archive.size) return [];
+  const [titles, ids] = await Promise.all([content.titleIndex(), content.idIndex()]);
+  const env: Record<string, unknown> = {};
+  createRenderer((s) => titles.get(s), slug, (id) => ids.get(id), (s) => archive.has(s)).parse(body, env);
+  const found = (env.kb25ArchivedLinks as string[] | undefined) ?? [];
+  return found.map((target) => ({ slug: target, title: titles.get(target) ?? target }));
+}
+
+/**
+ * A page as kb_get_page and kb_get_archived_page return it, once the caller
+ * has checked it is on their side of the archive. `inArchive` says which side:
+ * a folder there lists what it holds in the archive, and a page there has no
+ * links to mark, as everything around it is archived too.
+ */
+async function readPage(clean: string, format: "parsed" | "raw" | undefined, archive: Set<string>, inArchive: boolean) {
+  if (format === "raw") {
+    const page = await content.loadRaw(clean);
+    if (!page) return errorResult(`Page not found: ${clean || "(home)"}`);
+    return textResult(
+      await withInstructions(content.spaceKeyOf(page.slug), {
+        slug: page.slug,
+        path: kbRelPath(page.fsPath),
+        raw: page.raw,
+      })
+    );
+  }
+
+  let page: Awaited<ReturnType<Content["load"]>>;
+  try {
+    page = await content.load(clean);
+  } catch (err) {
+    return errorResult(errorMessage(err));
+  }
+  if (!page) return errorResult(`Page not found: ${clean || "(home)"}`);
+
+  // A folder has no body — return its contents listing instead.
+  if (isFolderPage(page.data)) {
+    const tree = inArchive ? await content.tree("all") : await content.spaceTree(content.spaceKeyOf(page.slug));
+    const node = flatten(tree).find((n) => n.slug === page.slug);
+    return textResult(
+      await withInstructions(content.spaceKeyOf(page.slug), {
+        slug: page.slug,
+        id: page.data.id,
+        title: page.data.title,
+        isFolder: true,
+        frontmatter: page.data,
+        path: kbRelPath(page.fsPath),
+        children: (node?.children ?? []).map((child) => listedPage(child, inArchive ? archive : undefined)),
+      })
+    );
+  }
+
+  const linked = inArchive ? [] : await archivedLinks(page.slug, page.body, archive);
+  return textResult(
+    await withInstructions(content.spaceKeyOf(page.slug), {
+      slug: page.slug,
+      id: page.data.id,
+      title: page.data.title,
+      isFolder: false,
+      frontmatter: page.data,
+      path: kbRelPath(page.fsPath),
+      body: page.body,
+      // The headings with the anchors the rendered page actually gives them,
+      // so a link to one section does not depend on guessing the slug rule.
+      sections: extractSections(page.body),
+      // Also parsed out, because `body` shows where each note sits but reading
+      // the position out of raw comment syntax is needless work.
+      notes: parseNotes(page.body),
+      ...(linked.length > 0 && { archivedLinks: linked }),
+    })
+  );
+}
+
+const pageSlugSchema = z
+  .string()
+  .describe("Page slug, for example engineering/runbooks/deploy. Use an empty string for the home page.");
+const pageFormatSchema = z.enum(["parsed", "raw"]).optional().describe("Defaults to parsed.");
 
 registerTool(
   "kb_get_page",
   {
     title: "Get KB Page",
     description:
-      "Read a page by slug as parsed Markdown or raw source. The result includes the page's stable `id` — use it to link here with `[[id:<id>]]` so the link survives future moves — and, in `parsed` form, a `sections` array giving every heading with the `anchor` that links to it (`[[id:<id>#<anchor>]]`), plus a `notes` array of the inline notes left on the page, already located for you.",
+      "Read a page by slug as parsed Markdown or raw source. The result includes the page's stable `id` — use it to link here with `[[id:<id>]]` so the link survives future moves — and, in `parsed` form, a `sections` array giving every heading with the `anchor` that links to it (`[[id:<id>#<anchor>]]`), plus a `notes` array of the inline notes left on the page, already located for you. " +
+      "A page in the archive is not read here: `archivedLinks` lists the links on a page that lead there.",
     inputSchema: {
-      slug: z
-        .string()
-        .describe("Page slug, for example engineering/runbooks/deploy. Use an empty string for the home page."),
-      format: z.enum(["parsed", "raw"]).optional().describe("Defaults to parsed."),
+      slug: pageSlugSchema,
+      format: pageFormatSchema,
     },
     annotations: {
       readOnlyHint: true,
@@ -643,61 +747,9 @@ registerTool(
   },
   async ({ slug, format }) => {
     const clean = cleanSlug(slug);
-
-    if (format === "raw") {
-      const page = await content.loadRaw(clean);
-      if (!page) return errorResult(`Page not found: ${clean || "(home)"}`);
-      return textResult(
-        await withInstructions(content.spaceKeyOf(page.slug), {
-          slug: page.slug,
-          path: kbRelPath(page.fsPath),
-          raw: page.raw,
-        })
-      );
-    }
-
-    let page: Awaited<ReturnType<Content["load"]>>;
-    try {
-      page = await content.load(clean);
-    } catch (err) {
-      return errorResult(errorMessage(err));
-    }
-    if (!page) return errorResult(`Page not found: ${clean || "(home)"}`);
-
-    // A folder has no body — return its contents listing instead.
-    if (isFolderPage(page.data)) {
-      const tree = await content.spaceTree(content.spaceKeyOf(page.slug));
-      const node = flatten(tree).find((n) => n.slug === page.slug);
-      return textResult(
-        await withInstructions(content.spaceKeyOf(page.slug), {
-          slug: page.slug,
-          id: page.data.id,
-          title: page.data.title,
-          isFolder: true,
-          frontmatter: page.data,
-          path: kbRelPath(page.fsPath),
-          children: (node?.children ?? []).map(listedPage),
-        })
-      );
-    }
-
-    return textResult(
-      await withInstructions(content.spaceKeyOf(page.slug), {
-        slug: page.slug,
-        id: page.data.id,
-        title: page.data.title,
-        isFolder: false,
-        frontmatter: page.data,
-        path: kbRelPath(page.fsPath),
-        body: page.body,
-        // The headings with the anchors the rendered page actually gives them,
-        // so a link to one section does not depend on guessing the slug rule.
-        sections: extractSections(page.body),
-        // Also parsed out, because `body` shows where each note sits but reading
-        // the position out of raw comment syntax is needless work.
-        notes: parseNotes(page.body),
-      })
-    );
+    const archive = await content.archivedIndex();
+    if (archive.has(clean)) return errorResult(archivedRefusal(clean));
+    return readPage(clean, format, archive, false);
   }
 );
 
@@ -706,7 +758,7 @@ registerTool(
   {
     title: "List KB Notes",
     description:
-      "Return the inline notes left on pages — messages anchored to one specific block of a page's Markdown. Call this to find work waiting in the knowledge base (\"address my notes\"). A `task` note asks for a change to the page; a `remark` is context to read and respect, not act on; a `highlight` only marks a phrase the reader thought worth remembering, carries no text, and is not work — leave it exactly where it is; an `agent` note is one you left yourself, explaining something about the page to whoever reads it next, and is not work either — leave it alone unless it has gone wrong, and take it down with kb_resolve_agent_note rather than by hand. Each note reports the `quote` it was attached to, so you can find the exact text it refers to. Addressing a task means editing the prose AND deleting that note's `<!-- kb25:note ... -->` comment in the same kb_update_page call — a note is resolved by removing it, and git keeps the history. A note is written into the Markdown as `<!-- kb25:note id=... kind=task|remark|highlight|agent ... -->`, anchored directly above the block it refers to. Never delete a note without addressing it, and never leave one you have acted on.",
+      "Return the inline notes left on pages, archived pages left out — messages anchored to one specific block of a page's Markdown. Call this to find work waiting in the knowledge base (\"address my notes\"). A `task` note asks for a change to the page; a `remark` is context to read and respect, not act on; a `highlight` only marks a phrase the reader thought worth remembering, carries no text, and is not work — leave it exactly where it is; an `agent` note is one you left yourself, explaining something about the page to whoever reads it next, and is not work either — leave it alone unless it has gone wrong, and take it down with kb_resolve_agent_note rather than by hand. Each note reports the `quote` it was attached to, so you can find the exact text it refers to. Addressing a task means editing the prose AND deleting that note's `<!-- kb25:note ... -->` comment in the same kb_update_page call — a note is resolved by removing it, and git keeps the history. A note is written into the Markdown as `<!-- kb25:note id=... kind=task|remark|highlight|agent ... -->`, anchored directly above the block it refers to. Never delete a note without addressing it, and never leave one you have acted on.",
     inputSchema: {
       slug: z.string().optional().describe("Limit to a single page, by slug."),
       space: z
@@ -717,7 +769,6 @@ registerTool(
         .enum(["task", "remark", "highlight", "agent"])
         .optional()
         .describe("Limit to one kind of note."),
-      filter: filterSchema.optional().describe("Which pages to include. Defaults to live."),
       limit: z
         .number()
         .int()
@@ -731,12 +782,10 @@ registerTool(
       openWorldHint: false,
     },
   },
-  async ({ slug, space, kind, filter, limit }) => {
-    const selectedFilter = filter ?? "live";
+  async ({ slug, space, kind, limit }) => {
     const selectedLimit = limit ?? 50;
-    const found = await collectListedNotes(selectedFilter, { space, slug, kind });
+    const found = await collectListedNotes("live", { space, slug, kind });
     const payload = {
-      filter: selectedFilter,
       space: space ?? null,
       slug: slug ?? null,
       kind: kind ?? null,
@@ -746,7 +795,7 @@ registerTool(
     // A slug pins the space more precisely than the `space` argument does.
     const scope = slug !== undefined ? slug : space;
     if (scope) return textResult(await withInstructions(content.spaceKeyOf(scope), payload));
-    return textResult({ ...payload, spacesWithInstructions: await instructedSpaces(selectedFilter) });
+    return textResult({ ...payload, spacesWithInstructions: await instructedSpaces("live") });
   }
 );
 
@@ -755,10 +804,9 @@ registerTool(
   {
     title: "Search KB",
     description:
-      "Search page titles, slugs, tags, summaries, and Markdown body text. Folders are pure containers with no body and are excluded from the results. Each match reports the page's stable `id` for `[[id:<id>]]` linking, and — when the query hit the body under a heading — a `section` giving that heading's anchor, so you can link to the passage itself with `[[id:<id>#<anchor>]]`.",
+      "Search page titles, slugs, tags, summaries, and Markdown body text. Archived pages are left out, and folders, pure containers with no body, too. Each match reports the page's stable `id` for `[[id:<id>]]` linking, and — when the query hit the body under a heading — a `section` giving that heading's anchor, so you can link to the passage itself with `[[id:<id>#<anchor>]]`.",
     inputSchema: {
       query: z.string().min(1).describe("Search query."),
-      filter: filterSchema.optional().describe("Which pages to include. Defaults to live."),
       limit: z.number().int().min(1).max(50).optional().describe("Maximum matches. Defaults to 10."),
       space: z
         .string()
@@ -770,18 +818,16 @@ registerTool(
       openWorldHint: false,
     },
   },
-  async ({ query, filter, limit, space }) => {
-    const selectedFilter = filter ?? "live";
+  async ({ query, limit, space }) => {
     const selectedLimit = limit ?? 10;
     const payload = {
       query,
-      filter: selectedFilter,
       limit: selectedLimit,
       space: space ?? null,
-      matches: await searchMatches(query, selectedFilter, selectedLimit, space),
+      matches: await searchMatches(query, "live", selectedLimit, space),
     };
     if (space) return textResult(await withInstructions(content.spaceKeyOf(space), payload));
-    return textResult({ ...payload, spacesWithInstructions: await instructedSpaces(selectedFilter) });
+    return textResult({ ...payload, spacesWithInstructions: await instructedSpaces("live") });
   }
 );
 
@@ -1279,6 +1325,100 @@ registerTool(
   }
 );
 
+/**
+ * The archive's own tools. The everyday ones see live pages alone, so that an
+ * agent being thorough, or whose search came back thin, cannot widen into
+ * pages that were put away because they no longer hold (feedback #135). These
+ * are the way in for work that is about the archive, and their descriptions
+ * and read_me's `archive` module say when that is.
+ */
+const ARCHIVE_ONLY =
+  "Only for a request about the archive itself (finding an old page the person asks for, restoring one, cleaning up the archive), never to widen ordinary work or a search that came up short; load read_me's `archive` module first. ";
+
+const archiveSpaceSchema = z
+  .string()
+  .optional()
+  .describe("Limit to a single space (its top-level folder key, e.g. kb25).");
+
+registerTool(
+  "kb_list_archive",
+  {
+    title: "List the KB's Archive",
+    description:
+      ARCHIVE_ONLY +
+      "Return the pages in the archive: archived ones, and whatever an archived page, folder or space holds. They come in a tree under the live pages that place them, each page in the archive marked `archived: true`. Pass `space` for one space's archive.",
+    inputSchema: {
+      space: archiveSpaceSchema,
+    },
+    annotations: {
+      readOnlyHint: true,
+      openWorldHint: false,
+    },
+  },
+  async ({ space }) => {
+    const payload = { space: space ?? null, pages: await listArchive(space) };
+    if (space) return textResult(await withInstructions(content.spaceKeyOf(space), payload));
+    return textResult({ ...payload, spacesWithInstructions: await instructedSpaces("all") });
+  }
+);
+
+registerTool(
+  "kb_search_archive",
+  {
+    title: "Search the KB's Archive",
+    description:
+      ARCHIVE_ONLY +
+      "Search the pages in the archive as kb_search searches the live ones: titles, slugs, tags, summaries and body text, with each match's `id` and, for a body hit, its `section`.",
+    inputSchema: {
+      query: z.string().min(1).describe("Search query."),
+      limit: z.number().int().min(1).max(50).optional().describe("Maximum matches. Defaults to 10."),
+      space: archiveSpaceSchema,
+    },
+    annotations: {
+      readOnlyHint: true,
+      openWorldHint: false,
+    },
+  },
+  async ({ query, limit, space }) => {
+    const selectedLimit = limit ?? 10;
+    const payload = {
+      query,
+      limit: selectedLimit,
+      space: space ?? null,
+      matches: await searchMatches(query, "archived", selectedLimit, space),
+    };
+    if (space) return textResult(await withInstructions(content.spaceKeyOf(space), payload));
+    return textResult({ ...payload, spacesWithInstructions: await instructedSpaces("all") });
+  }
+);
+
+registerTool(
+  "kb_get_archived_page",
+  {
+    title: "Get Archived KB Page",
+    description:
+      ARCHIVE_ONLY +
+      "Read a page in the archive by slug, as kb_get_page reads a live one: parsed Markdown or raw source, with its `id`, `sections` and `notes`.",
+    inputSchema: {
+      slug: pageSlugSchema,
+      format: pageFormatSchema,
+    },
+    annotations: {
+      readOnlyHint: true,
+      openWorldHint: false,
+    },
+  },
+  async ({ slug, format }) => {
+    const clean = cleanSlug(slug);
+    const archive = await content.archivedIndex();
+    if (!archive.has(clean)) {
+      if (!(await content.resolve(clean))) return errorResult(`Page not found: ${clean || "(home)"}`);
+      return errorResult(`${clean || "The home page"} is not in the archive: read it with kb_get_page.`);
+    }
+    return readPage(clean, format, archive, true);
+  }
+);
+
 registerTool(
   "kb_archive_page",
   {
@@ -1589,7 +1729,7 @@ server.registerResource(
           uri: pageUri(node.slug),
           name: node.slug,
           title: node.title,
-          description: node.archived ? "Archived knowledge-base page" : "Knowledge-base page",
+          description: "Knowledge-base page",
           mimeType: "text/markdown",
         })),
       };
@@ -1612,6 +1752,8 @@ server.registerResource(
   async (uri, variables) => {
     const variable = variables.slug;
     const slug = cleanSlug(Array.isArray(variable) ? variable.join("/") : variable);
+    // Live pages only, as the everyday tools: the archive has tools of its own.
+    if ((await content.archivedIndex()).has(slug)) throw new Error(archivedRefusal(slug));
     const page = await content.loadRaw(slug);
     if (!page) {
       throw new Error(`Page not found: ${slug || "(home)"}`);
