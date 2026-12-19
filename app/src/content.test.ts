@@ -407,6 +407,30 @@ test("issue #3: create writes a stable id, surfaced on the tree node and idIndex
   }
 });
 
+test("archivedIndex holds what the live tree leaves out: archived pages and what they hold", async () => {
+  const kb: TempKb = await makeTempKb();
+  try {
+    const content = new Content(kb.dir);
+    await seedSpace(content, "Docs");
+    await content.createPage("docs", "Kept", "# Kept\n");
+    await content.createFolder("docs", "Old");
+    await content.createPage("docs/old", "Design", "# Design\n");
+    await content.updateArchive("docs/old", true);
+    // Live itself, but in the archive all the same, under its archived folder.
+    await content.createPage("docs/old", "Later", "# Later\n");
+    await seedSpace(content, "Gone");
+    await content.createPage("gone", "Notes", "# Notes\n");
+    await content.updateArchive("gone", true);
+
+    assert.deepEqual(
+      [...(await content.archivedIndex())].sort(),
+      ["docs/old", "docs/old/design", "docs/old/later", "gone", "gone/notes"]
+    );
+  } finally {
+    await kb.cleanup();
+  }
+});
+
 test("issue #3: a page keeps its id after being moved, so an [[id:…]] link stays valid", async () => {
   const kb: TempKb = await makeTempKb();
   try {

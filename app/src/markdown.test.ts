@@ -404,6 +404,34 @@ test("[[id:<id>]] with an unknown id renders a non-crashing broken link", () => 
   assert.match(html, />Gone</);
 });
 
+test("a link into the archive is marked, and the pages it leads to are listed", () => {
+  const titles = new Map([
+    ["kb25/old-design", "Old design"],
+    ["kb25/current", "Current"],
+  ]);
+  const md = createRenderer(
+    (slug) => titles.get(slug),
+    "kb25/page",
+    (id) => (id === "abc123" ? "kb25/old-design" : undefined),
+    (slug) => slug === "kb25/old-design"
+  );
+  const env: Record<string, unknown> = {};
+  const html = md.render(
+    "See [[id:abc123]], [[kb25/current]], [the old one](/kb25/old-design#why) and [[id:abc123|again]].",
+    env
+  );
+  assert.match(html, /<a href="\/kb25\/old-design" class="wikilink archived-link">Old design<\/a><span class="archived-mark"><\/span>/);
+  assert.match(html, /<a href="\/kb25\/old-design#why" class="archived-link">the old one<\/a><span class="archived-mark"><\/span>/);
+  assert.match(html, /<a href="\/kb25\/current" class="wikilink">Current<\/a>,/);
+  assert.equal(html.match(/archived-mark/g)?.length, 3);
+  // Each page once, for the MCP server to tell an agent.
+  assert.deepEqual(env.kb25ArchivedLinks, ["kb25/old-design"]);
+
+  // Without the check, as everywhere but a page and the chat, nothing is marked.
+  const plain = createRenderer((slug) => titles.get(slug), "kb25/page").render("[[kb25/old-design]]");
+  assert.doesNotMatch(plain, /archived/);
+});
+
 test("slug-based [[wiki-links]] still resolve when no id resolver is given", () => {
   const md = createRenderer(
     (slug) => (slug === "kb25/other" ? "Other" : undefined),
