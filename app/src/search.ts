@@ -247,15 +247,17 @@ function wordStart(text: string, start: number, limit: number): number {
 }
 
 /**
- * The heading a query's first body match sits under.
+ * The heading over the query's place in the body, chosen as the excerpt's is
+ * (`bestTokenIndex`), so that a link to the section an agent takes from
+ * `kb_search` goes where the excerpt it read is (feedback #145).
  *
- * Works in lines rather than characters on purpose: `excerptFor` above windows
- * a whitespace-collapsed copy of the body, so the index it finds cannot be
- * mapped back to a position in the source — but `extractSections` reports each
- * heading's line, so scanning the body line by line lines the two up directly.
+ * The body is read as one line, as the excerpt reads its text, noting the
+ * source line each character came from: `extractSections` reports each heading
+ * by its line. It reads the Markdown where the excerpt reads the page's text,
+ * so the two can differ only where markup sits between the words.
  *
- * Returns undefined when the term appears only above the first heading, which is
- * the honest answer: there is no section to link to.
+ * Returns undefined when that place is above the first heading, which is the
+ * honest answer: there is no section to link to.
  */
 export function sectionFor(
   query: string,
@@ -266,21 +268,29 @@ export function sectionFor(
   const tokens = searchTokens(query);
   if (!tokens.length) return undefined;
 
-  const lines = body.split("\n");
-  for (let line = 0; line < lines.length; line += 1) {
-    const haystack = normalizeText(lines[line]);
-    if (!tokens.some((token) => haystack.includes(token))) continue;
-
-    let found: Section | undefined;
-    for (const section of sections) {
-      if (section.line <= line) found = section;
-      else break;
+  let text = "";
+  const lineOf: number[] = [];
+  body.split("\n").forEach((source, line) => {
+    const words = normalizeText(source);
+    if (!words) return;
+    if (text) {
+      text += " ";
+      lineOf.push(line);
     }
-    // A hit on the heading line itself belongs to that heading, which the
-    // `<=` above already picks; a hit before any heading belongs to none.
-    return found ? { anchor: found.anchor, text: found.text } : undefined;
+    text += words;
+    for (let unit = 0; unit < words.length; unit += 1) lineOf.push(line);
+  });
+  const at = bestTokenIndex(text, tokens);
+  if (at === -1) return undefined;
+
+  let found: Section | undefined;
+  for (const section of sections) {
+    if (section.line <= lineOf[at]) found = section;
+    else break;
   }
-  return undefined;
+  // A hit on the heading line itself belongs to that heading, which the
+  // `<=` above already picks; a hit before any heading belongs to none.
+  return found ? { anchor: found.anchor, text: found.text } : undefined;
 }
 
 function clamp(text: string, start: number): string {

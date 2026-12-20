@@ -446,6 +446,25 @@ test("a match above the first heading, or on the title alone, reports no section
   }
 });
 
+test("feedback #145: a match's section is the one its excerpt is from, not a stray term's", async () => {
+  const kb: TempKb = await makeTempKb();
+  try {
+    const content = await seed(kb.dir);
+    // The phrase also runs across a line break in the source.
+    await content.createPage(
+      "docs",
+      "Entanglement",
+      "## A Bell state\n\nThey always come out opposite.\n\n## Bell inequality\n\nThe quantum value rules out\nlocal hidden variables.\n"
+    );
+
+    const [hit] = await searchPages(content, "rules out local hidden variables", { space: "docs" });
+    assert.deepEqual(hit.section, { anchor: "bell-inequality", text: "Bell inequality" });
+    assert.match(hit.excerpt, /rules out local hidden variables/);
+  } finally {
+    await kb.cleanup();
+  }
+});
+
 test("searchPages with labels keeps only pages carrying every one of them", async () => {
   const kb: TempKb = await makeTempKb();
   try {
