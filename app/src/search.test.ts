@@ -148,6 +148,44 @@ test("excerptFor keeps a partial word when no space comes before the match", () 
   assert.equal(excerpt, `...${"x".repeat(10)}bridge`);
 });
 
+test("feedback #145: excerptFor opens on the query whole, not on a stray term before it", () => {
+  const body =
+    "Measure both along the same axis, and they always come out opposite. " +
+    "filler ".repeat(30) +
+    "Experiments find the quantum value, which rules out local hidden variables: see Bell tests.";
+  const excerpt = excerptFor("rules out local hidden variables", body, undefined, 24);
+  assert.match(excerpt, /rules out local hidden variables/);
+  assert.doesNotMatch(excerpt, /come out opposite/);
+  assert.ok(excerpt.indexOf("rules") <= 3 + 24, excerpt);
+});
+
+test("feedback #145: excerptFor opens where most of the query's terms are close together", () => {
+  // Never side by side, but all three in one sentence, after a stray one and
+  // before another.
+  const body =
+    "The hidden cost came first. " +
+    "filler ".repeat(30) +
+    "Bell ruled out any local theory whose variables stay hidden. " +
+    "filler ".repeat(30) +
+    "Local clocks.";
+  assert.match(excerptFor("local hidden variables", body, undefined, 0), /^\.\.\.local theory whose variables stay hidden\./);
+
+  // A stray term close before them doesn't pull the excerpt's start back.
+  const near = "Nothing hidden here, said the note. Bell ruled out any local theory whose variables stay hidden.";
+  assert.match(excerptFor("local hidden variables", near, undefined, 0), /^\.\.\.local theory/);
+
+  // Of two places holding as many terms, the one where they sit closer.
+  const two = `Local and hidden, ${"filler ".repeat(8)}they said. ${"filler ".repeat(30)}A hidden local one.`;
+  assert.match(excerptFor("local hidden", two, undefined, 0), /^\.\.\.hidden local one\.$/);
+});
+
+test("excerptFor opens on the first term when no two of them meet", () => {
+  const body = `Something alpha here. ${"filler ".repeat(40)}And beta there.`;
+  assert.match(excerptFor("beta alpha", body, undefined, 0), /^\.\.\.alpha here\./);
+  // A term repeated in the query counts once.
+  assert.match(excerptFor("alpha alpha", body, undefined, 0), /^\.\.\.alpha here\./);
+});
+
 /** A space plus a couple of pages, enough to exercise scoping and filters. */
 async function seed(dir: string): Promise<Content> {
   const content = new Content(dir);
