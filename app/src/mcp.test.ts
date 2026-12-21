@@ -135,6 +135,52 @@ test("feedback #34: read_me comes before every other tool, which refuses without
   }
 });
 
+test("feedback #118: a tool call that is refused is logged by tool, caller and reason, never its arguments", async () => {
+  const kb = await makeTempKb();
+  const client = new Client({ name: "mcp.test", version: "0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["--import", "tsx", path.join(import.meta.dirname, "mcp.ts")],
+    cwd: path.join(import.meta.dirname, ".."),
+    env: { KB_DIR: kb.dir, XDG_CONFIG_HOME: kb.dir },
+    // A checkout's server logs on stderr, an installed one's in kb25.log.
+    stderr: "pipe",
+  });
+  let stderr = "";
+  transport.stderr?.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+  const exited = new Promise((resolve) => transport.stderr?.on("end", resolve));
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
+  try {
+    await client.connect(transport);
+    // Refused by the SDK, before any tool runs: no token, and an argument of the wrong kind.
+    await call("kb_get_page", { slug: "private-plans" });
+    const token = readMeToken({ text: (await call("read_me", {})).content[0].text });
+    await call("kb_get_page", { slug: 42, i_have_seen_read_me: token });
+    // Refused by crescent: an old token, and a page that isn't there.
+    await call("kb_get_page", { slug: "private-plans", i_have_seen_read_me: "old" });
+    assert.equal((await call("kb_get_page", { slug: "private-plans", i_have_seen_read_me: token })).isError, true);
+    // A call that works writes nothing.
+    assert.equal((await call("kb_list_spaces", { i_have_seen_read_me: token })).isError, undefined);
+  } finally {
+    await client.close();
+    await exited;
+    await kb.cleanup();
+  }
+
+  const lines = stderr.split("\n").filter((line) => / (WARN|ERROR) /.test(line));
+  assert.deepEqual(
+    lines.map((line) => line.replace(/^\S+ /, "")),
+    [
+      "WARN mcp checkout a call to kb_get_page from mcp.test was refused: no read_me token",
+      "WARN mcp checkout a call to kb_get_page from mcp.test was refused: arguments the tool doesn't take",
+      "WARN mcp checkout a call to kb_get_page from mcp.test was refused: an old read_me token",
+      "WARN mcp checkout a call to kb_get_page from mcp.test was refused: page not found",
+    ]
+  );
+  assert.doesNotMatch(stderr, /private-plans/);
+});
+
 test("a chat thread keeps its read_me token across turns, until the guide changes", async () => {
   const { threadReadMeToken } = await import("./read-me.js");
   assert.equal(threadReadMeToken("thread-a"), threadReadMeToken("thread-a"));

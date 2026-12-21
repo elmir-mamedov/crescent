@@ -24,7 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import type { Icon } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, type Icon } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod/v4";
 import { Content, flatten, isFolderPage, type PageNode, type TreeFilter } from "./content.js";
 import { makeGit } from "./git.js";
@@ -49,6 +49,7 @@ import {
   makeInstructionsTokens,
   missingTokenMessage,
   type InstructionsBlock,
+  type TokenRefusal,
 } from "./space-instructions.js";
 import { syncFromEnv } from "./sync.js";
 import { loadEnvFile } from "./env-file.js";
@@ -101,9 +102,10 @@ const content = new Content(KB_DIR);
 // repos as the web server, so it hooks the same commit callback.
 const sync = syncFromEnv(KB_DIR);
 const git = makeGit(KB_DIR, sync ? (repoRoot) => sync.notifyCommit(repoRoot) : undefined);
-// A write saved but not committed is logged where the web server's are: in an
-// installed copy's kb25.log, which a report's log tail carries, or else on
-// stderr, which the client keeps. Nothing else of this server's goes there, as
+// A write saved but not committed, and a tool call refused (logToolCall), are
+// logged where the web server's lines are: in an installed copy's kb25.log,
+// which a report's log digest carries, or else on stderr, which the client
+// keeps. Nothing else of this server's goes there, not even its start, as
 // every client and every chat turn starts one.
 const install = findInstall(__dirname);
 const logs = makeLogs(install?.version ?? "checkout", install ? toFile(path.join(install.home, "kb25.log")) : toStderr);
@@ -208,8 +210,23 @@ function textResult(value: unknown) {
   };
 }
 
-function errorResult(message: string) {
-  return {
+/**
+ * Why a tool call came back as an error, for its line in the log
+ * (logToolCall): a few fixed words, as the message itself names pages, spaces
+ * and files. `failed` marks an error in crescent rather than a refusal of
+ * what was asked.
+ */
+interface CallError {
+  reason: string;
+  failed?: true;
+}
+
+/** Each error result a tool returned, with why. */
+const callErrors = new WeakMap<object, CallError>();
+
+/** A refusal: `message` for the agent, and `reason` for the log, which never names anything in the KB. */
+function errorResult(message: string, reason: string | CallError) {
+  const result = {
     isError: true,
     content: [
       {
@@ -218,6 +235,26 @@ function errorResult(message: string) {
       },
     ],
   };
+  callErrors.set(result, typeof reason === "string" ? { reason } : reason);
+  return result;
+}
+
+/** The error result for what a tool caught: the error's message for the agent, and its kind alone for the log. */
+function failedResult(err: unknown) {
+  return errorResult(errorMessage(err), thrownReason(err));
+}
+
+/**
+ * What kind of error a tool caught, without its message: a system error by its
+ * code (`EACCES`), a programming one by its name (`TypeError`), and any other
+ * as what it nearly always is, a check in content.ts that turned the request
+ * down ("The home page cannot be moved.").
+ */
+function thrownReason(err: unknown): CallError {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (typeof code === "string" && /^E[A-Z]+$/.test(code)) return { reason: code, failed: true };
+  if (err instanceof Error && err.name !== "Error") return { reason: err.name, failed: true };
+  return { reason: "the KB raised an error" };
 }
 
 /**
@@ -373,6 +410,13 @@ async function instructedSpaces(filter: TreeFilter): Promise<string[]> {
   return flags.filter((key): key is string => key !== null);
 }
 
+/** Why a space instructions token was refused, for the log. */
+const TOKEN_REFUSALS: Record<TokenRefusal, string> = {
+  missing: "space instructions not read",
+  changed: "space instructions changed since read",
+  foreign: "a space instructions token from elsewhere",
+};
+
 /**
  * Refuse a write into an instructed space unless the caller proves it received
  * those instructions this session. Returns an error result to hand straight
@@ -387,7 +431,8 @@ async function gateWrite(spaceKey: string, provided: string | undefined) {
   if (instructionTokens.verify(spaceKey, instructions.text, provided)) return null;
   // The refusal hands back the whole text, so it is a delivery like any other.
   instructionLedger.noteDelivered(spaceKey, instructions.text);
-  return errorResult(missingTokenMessage(instructions, instructionTokens, instructionTokens.refusal(spaceKey, provided)));
+  const why = instructionTokens.refusal(spaceKey, provided);
+  return errorResult(missingTokenMessage(instructions, instructionTokens, why), TOKEN_REFUSALS[why]);
 }
 
 /**
@@ -408,7 +453,8 @@ async function writeToken(spaceKey: string): Promise<{ spaceInstructionsToken?: 
 function refuseInstructionsPath(slug: string) {
   if (!isInstructionsSlug(slug)) return null;
   return errorResult(
-    "A space's instructions are edited only from the crescent web UI (the Space instructions button, top right). They are the space owner's standing orders, so the tools will not change them. You can read them with kb_get_space_instructions."
+    "A space's instructions are edited only from the crescent web UI (the Space instructions button, top right). They are the space owner's standing orders, so the tools will not change them. You can read them with kb_get_space_instructions.",
+    "a space's instructions file"
   );
 }
 
@@ -461,6 +507,59 @@ const server = new McpServer(
 );
 
 /**
+ * Every tool call that comes back as an error is logged: the tool, who called
+ * it and why, in a few fixed words, never its arguments (kb25-feedback#118).
+ * The hook is the SDK's handler for `tools/call`, since the SDK refuses some
+ * calls before any tool here runs: one with no read_me token, or with
+ * arguments the tool's schema doesn't take. McpServer sets that handler as
+ * the first tool is registered, so this comes before any is.
+ */
+const toolLog = logs("mcp");
+const setRequestHandler = server.server.setRequestHandler.bind(server.server);
+server.server.setRequestHandler = (schema, handler) =>
+  setRequestHandler(
+    schema,
+    (schema as object) === CallToolRequestSchema
+      ? async (request, extra) => {
+          const result = await handler(request, extra);
+          logToolCall(request, result);
+          return result;
+        }
+      : handler
+  );
+
+function logToolCall(request: unknown, result: unknown): void {
+  if (!isRecord(result) || result.isError !== true) return;
+  const name = isRecord(request) && isRecord(request.params) ? request.params.name : undefined;
+  const tool = typeof name === "string" && /^[\w-]{1,64}$/.test(name) ? name : "a tool";
+  const { reason, failed } = callErrors.get(result) ?? sdkError(result);
+  const line = `a call to ${tool} from ${caller()} ${failed ? "failed" : "was refused"}: ${reason}`;
+  if (failed) toolLog.error(line);
+  else toolLog.warn(line);
+}
+
+/** Why the SDK turned a call down before any tool here ran, read from the one message it gives. */
+function sdkError(result: Record<string, unknown>): CallError {
+  const text = JSON.stringify(result.content ?? "");
+  if (text.includes("no i_have_seen_read_me token")) return { reason: "no read_me token" };
+  if (text.includes("Input validation error")) return { reason: "arguments the tool doesn't take" };
+  if (/Tool \S+ not found/.test(text)) return { reason: "no such tool" };
+  // A tool that threw rather than returning its error.
+  return { reason: "an error the SDK caught", failed: true };
+}
+
+/** Who is calling: crescent's own chat, or the client by the name it gave (`claude-code`), which names no person. */
+function caller(): string {
+  if (COMMIT_VIA === "chat") return "crescent's chat";
+  const name = server.server.getClientVersion()?.name;
+  return name && /^[\w .@/-]{1,40}$/.test(name) ? name : "an MCP client";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/**
  * The token read_me hands out, which every other tool takes as
  * `i_have_seen_read_me`: proof that the agent calling has read the guide in
  * this conversation, since it can have the token from nowhere else. One
@@ -492,7 +591,8 @@ const registerTool: typeof server.registerTool = (name, config, callback) => {
       if (args.i_have_seen_read_me !== READ_ME_TOKEN) {
         return errorResult(
           "Refused: that is not this conversation's read_me token, or crescent has restarted or been updated since it was given. " +
-            "Call read_me again, then make this call with the token it returns as `i_have_seen_read_me`."
+            "Call read_me again, then make this call with the token it returns as `i_have_seen_read_me`.",
+          "an old read_me token"
         );
       }
       return takesArgs ? run(args, extra) : run(extra);
@@ -588,7 +688,7 @@ registerTool(
     const spaceKey = content.spaceKeyOf(space);
     // Membership doubles as the traversal guard, as it does on the web routes.
     const known = (await content.spaces("all")).some((entry) => entry.key === spaceKey);
-    if (!known) return errorResult(`Unknown space: ${space}`);
+    if (!known) return errorResult(`Unknown space: ${space}`, "unknown space");
 
     const instructions = await loadSpaceInstructions(content, spaceKey);
     if (!instructions) {
@@ -667,7 +767,7 @@ async function archivedLinks(slug: string, body: string, archive: Set<string>) {
 async function readPage(clean: string, format: "parsed" | "raw" | undefined, archive: Set<string>, inArchive: boolean) {
   if (format === "raw") {
     const page = await content.loadRaw(clean);
-    if (!page) return errorResult(`Page not found: ${clean || "(home)"}`);
+    if (!page) return errorResult(`Page not found: ${clean || "(home)"}`, "page not found");
     return textResult(
       await withInstructions(content.spaceKeyOf(page.slug), {
         slug: page.slug,
@@ -681,9 +781,9 @@ async function readPage(clean: string, format: "parsed" | "raw" | undefined, arc
   try {
     page = await content.load(clean);
   } catch (err) {
-    return errorResult(errorMessage(err));
+    return failedResult(err);
   }
-  if (!page) return errorResult(`Page not found: ${clean || "(home)"}`);
+  if (!page) return errorResult(`Page not found: ${clean || "(home)"}`, "page not found");
 
   // A folder has no body — return its contents listing instead.
   if (isFolderPage(page.data)) {
@@ -747,7 +847,7 @@ registerTool(
   async ({ slug, format }) => {
     const clean = cleanSlug(slug);
     const archive = await content.archivedIndex();
-    if (archive.has(clean)) return errorResult(archivedRefusal(clean));
+    if (archive.has(clean)) return errorResult(archivedRefusal(clean), "archived page");
     return readPage(clean, format, archive, false);
   }
 );
@@ -863,7 +963,7 @@ registerTool(
     if (gate) return gate;
 
     const math = checkPageMath(body ?? "");
-    if (math.refused) return errorResult(math.refused);
+    if (math.refused) return errorResult(math.refused, "math that won't render");
 
     try {
       const written = await writes.createPage(parent ?? "", title, math.body, { tags, summary });
@@ -878,7 +978,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -921,7 +1021,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -954,7 +1054,7 @@ registerTool(
       const image = await readImageFile(expandHome(file));
       const written = await writes.addImages(spaceKey, [image]);
       const [saved] = written.mutation.saved;
-      if (!saved) return errorResult(written.mutation.saveError ?? `Could not save ${image.name}.`);
+      if (!saved) return errorResult(written.mutation.saveError ?? `Could not save ${image.name}.`, "image not saved");
       return textResult({
         added: true,
         link: `_assets/${saved.path}`,
@@ -963,7 +1063,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -991,19 +1091,20 @@ registerTool(
   async ({ space, link, spaceInstructionsToken }) => {
     const spaceKey = content.spaceKeyOf(space);
     const rel = /^_assets\/(.+)$/.exec(link.trim())?.[1];
-    if (!rel) return errorResult(`Give the image's link as a page writes it, starting with _assets/ (e.g. _assets/plot.png), not ${link}.`);
+    if (!rel) return errorResult(`Give the image's link as a page writes it, starting with _assets/ (e.g. _assets/plot.png), not ${link}.`, "not an _assets link");
 
     const gate = await gateWrite(spaceKey, spaceInstructionsToken);
     if (gate) return gate;
 
     try {
       const written = await writes.deleteImage(spaceKey, rel);
-      if (!written) return errorResult(`There is no image at _assets/${rel} in the space "${spaceKey}".`);
+      if (!written) return errorResult(`There is no image at _assets/${rel} in the space "${spaceKey}".`, "image not found");
       const { mutation } = written;
       if (mutation.linkedFrom.length) {
         const pages = mutation.linkedFrom.map((page) => `${page.slug || "(home page)"} (${page.title})`).join(", ");
         return errorResult(
-          `Not deleted: _assets/${mutation.path} is still linked from ${pages}. Take it off ${mutation.linkedFrom.length === 1 ? "that page" : "those pages"} with kb_update_page first, then delete it.`
+          `Not deleted: _assets/${mutation.path} is still linked from ${pages}. Take it off ${mutation.linkedFrom.length === 1 ? "that page" : "those pages"} with kb_update_page first, then delete it.`,
+          "image still linked from a page"
         );
       }
       return textResult({
@@ -1014,7 +1115,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1059,7 +1160,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1083,7 +1184,7 @@ registerTool(
     const spaceKey = content.spaceKeyOf(space);
     try {
       const asset = await readTextAsset(content, spaceKey, link);
-      if (!asset) return errorResult(`There is no file at ${link} in the space "${spaceKey}".`);
+      if (!asset) return errorResult(`There is no file at ${link} in the space "${spaceKey}".`, "file not found");
       return textResult(
         await withInstructions(spaceKey, {
           link: `_assets/${asset.path}`,
@@ -1092,7 +1193,7 @@ registerTool(
         })
       );
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1123,7 +1224,7 @@ registerTool(
 
     try {
       const written = await writes.renameFolder(slug, name);
-      if (!written) return errorResult(`Folder not found: ${cleanSlug(slug)}`);
+      if (!written) return errorResult(`Folder not found: ${cleanSlug(slug)}`, "folder not found");
       const { mutation } = written;
       return textResult({
         renamed: true,
@@ -1133,7 +1234,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1172,10 +1273,10 @@ registerTool(
         previous: current ? splitFrontmatter(current.raw).body : undefined,
         lineOffset: header.split("\n").length - 1,
       });
-      if (math.refused) return errorResult(math.refused);
+      if (math.refused) return errorResult(math.refused, "math that won't render");
 
       const written = await writes.updatePage(slug, header + math.body);
-      if (!written) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`);
+      if (!written) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`, "page not found");
       const { mutation } = written;
       return textResult({
         updated: true,
@@ -1189,7 +1290,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1240,10 +1341,10 @@ registerTool(
 
     try {
       const page = await content.loadRaw(slug);
-      if (!page) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`);
+      if (!page) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`, "page not found");
       const { header, body } = splitFrontmatter(page.raw);
       const written = addAgentNote(body, { quote, text, author: NOTE_AUTHOR });
-      if (!written.ok) return errorResult(written.error);
+      if (!written.ok) return errorResult(written.error, "note not added");
 
       // The same note was already on the page — a retried call, most likely. Say
       // where it is and write nothing, rather than leaving two identical marks.
@@ -1260,7 +1361,7 @@ registerTool(
       }
 
       const mutation = await commitNoteWrite(slug, header, written.body, "Add note to");
-      if (!mutation) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`);
+      if (!mutation) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`, "page not found");
       return textResult({
         added: true,
         ...mutation,
@@ -1273,7 +1374,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1304,13 +1405,13 @@ registerTool(
 
     try {
       const page = await content.loadRaw(slug);
-      if (!page) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`);
+      if (!page) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`, "page not found");
       const { header, body } = splitFrontmatter(page.raw);
       const written = resolveAgentNote(body, noteId);
-      if (!written.ok) return errorResult(written.error);
+      if (!written.ok) return errorResult(written.error, "note not resolved");
 
       const mutation = await commitNoteWrite(slug, header, written.body, "Resolve note on");
-      if (!mutation) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`);
+      if (!mutation) return errorResult(`Page not found: ${cleanSlug(slug) || "(home)"}`, "page not found");
       return textResult({
         resolved: true,
         ...mutation,
@@ -1319,7 +1420,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1411,8 +1512,8 @@ registerTool(
     const clean = cleanSlug(slug);
     const archive = await content.archivedIndex();
     if (!archive.has(clean)) {
-      if (!(await content.resolve(clean))) return errorResult(`Page not found: ${clean || "(home)"}`);
-      return errorResult(`${clean || "The home page"} is not in the archive: read it with kb_get_page.`);
+      if (!(await content.resolve(clean))) return errorResult(`Page not found: ${clean || "(home)"}`, "page not found");
+      return errorResult(`${clean || "The home page"} is not in the archive: read it with kb_get_page.`, "page not in the archive");
     }
     return readPage(clean, format, archive, true);
   }
@@ -1443,7 +1544,7 @@ registerTool(
 
     try {
       const written = await writes.setArchived(slug, true);
-      if (!written) return errorResult(`Page not found: ${cleanSlug(slug)}`);
+      if (!written) return errorResult(`Page not found: ${cleanSlug(slug)}`, "page not found");
       const { mutation } = written;
       return textResult({
         archived: true,
@@ -1454,7 +1555,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1483,7 +1584,7 @@ registerTool(
 
     try {
       const written = await writes.setArchived(slug, false);
-      if (!written) return errorResult(`Page not found: ${cleanSlug(slug)}`);
+      if (!written) return errorResult(`Page not found: ${cleanSlug(slug)}`, "page not found");
       const { mutation } = written;
       return textResult({
         restored: true,
@@ -1494,7 +1595,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1530,7 +1631,7 @@ registerTool(
 
     try {
       const written = await writes.movePage(sourceSlug, targetParent || null);
-      if (!written) return errorResult(`Page not found: ${cleanSlug(sourceSlug)}`);
+      if (!written) return errorResult(`Page not found: ${cleanSlug(sourceSlug)}`, "page not found");
       const { mutation } = written;
       return textResult({
         moved: true,
@@ -1540,7 +1641,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1571,7 +1672,7 @@ registerTool(
 
     try {
       const written = await writes.renamePage(slug, newName);
-      if (!written) return errorResult(`Page not found: ${cleanSlug(slug)}`);
+      if (!written) return errorResult(`Page not found: ${cleanSlug(slug)}`, "page not found");
       const { mutation } = written;
       if (mutation.newSlug === mutation.oldSlug) {
         return textResult({ renamed: false, slug: mutation.oldSlug, note: "Slug unchanged." });
@@ -1584,7 +1685,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1615,7 +1716,7 @@ registerTool(
 
     try {
       const written = await writes.deletePage(slug);
-      if (!written) return errorResult(`Page not found: ${cleanSlug(slug)}`);
+      if (!written) return errorResult(`Page not found: ${cleanSlug(slug)}`, "page not found");
       const { mutation } = written;
       return textResult({
         deleted: true,
@@ -1626,7 +1727,7 @@ registerTool(
         ...(await writeToken(spaceKey)),
       });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
@@ -1651,7 +1752,7 @@ registerTool(
       const { mutation } = written;
       return textResult({ created: true, slug: mutation.slug, id: mutation.id, path: git.kbRelPath(mutation.fsPath), ...commitFields(written) });
     } catch (err) {
-      return errorResult(errorMessage(err));
+      return failedResult(err);
     }
   }
 );
