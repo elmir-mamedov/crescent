@@ -14,7 +14,6 @@ export interface SpacesView {
   siteTitle: string;
   spaces: SpaceInfo[];
   notice?: ViewNotice;
-  username?: string | null;
   /** When set, show a delete-space confirmation for this space above the grid. */
   confirmDelete?: { key: string; title: string };
 }
@@ -70,7 +69,7 @@ export function spacesLayout(v: SpacesView): string {
 <html lang="en">
 ${renderHead(`Spaces · ${escapeHtml(v.siteTitle)}`)}
 <body class="spaces-page">
-${sessionCorner(v.username)}
+${sessionCorner()}
 ${tabStrip("Spaces")}
 <main class="spaces-main">
   <header class="spaces-head">

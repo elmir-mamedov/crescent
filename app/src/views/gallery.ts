@@ -27,7 +27,6 @@ export interface GalleryView {
    */
   pages?: Map<string, ImageLink[]>;
   notice?: ViewNotice;
-  username?: string | null;
 }
 
 /** A file size the way a person reads it: `830 KB`, `2.4 MB`. */
@@ -152,7 +151,6 @@ export function galleryLayout(v: GalleryView): string {
 <script>${GALLERY_SCRIPT}</script>`,
     notice: v.notice,
     canEdit: false,
-    username: v.username,
   });
 }
 

@@ -29,7 +29,6 @@ export interface DashboardView {
   summary: NoteSummary;
   /** Evaluated once per render so every age on the page is measured from one instant. */
   now: number;
-  username?: string | null;
 }
 
 /** One report on the Dashboards hub: where it lives and the number that sums it up. */
@@ -56,7 +55,6 @@ export interface DashboardsView {
    */
   overview: { pages: number; diagrams: number; images: number; widgets: number };
   cards: DashboardCard[];
-  username?: string | null;
 }
 
 /** One space's row on the Dashboards hub for every space. */
@@ -82,7 +80,6 @@ export interface AllSpacesDashboardsView {
   spaceTitle: string;
   /** Every space but the archived ones, in the order the home page lists them. */
   rows: SpaceStatsRow[];
-  username?: string | null;
 }
 
 /** One page in the Labels view's result list. */
@@ -111,7 +108,6 @@ export interface LabelsDashboardView {
   query: string;
   results: LabelResult[];
   notice?: ViewNotice;
-  username?: string | null;
 }
 
 export interface VisitsDashboardView {
@@ -131,7 +127,6 @@ export interface VisitsDashboardView {
   visited: number;
   most: PageVisits[];
   least: PageVisits[];
-  username?: string | null;
 }
 
 /**
@@ -281,7 +276,6 @@ export function dashboardLayout(v: DashboardView): string {
   ${body}
 </div>`,
     canEdit: false,
-    username: v.username,
   });
 }
 
@@ -349,7 +343,6 @@ export function dashboardsLayout(v: DashboardsView): string {
   </ul>
 </div>`,
     canEdit: false,
-    username: v.username,
   });
 }
 
@@ -420,7 +413,6 @@ export function allSpacesDashboardsLayout(v: AllSpacesDashboardsView): string {
   ${table}
 </div>`,
     canEdit: false,
-    username: v.username,
   });
 }
 
@@ -565,7 +557,6 @@ export function labelsDashboardLayout(v: LabelsDashboardView): string {
 <script>${LABEL_FILTER_SCRIPT}</script>
 <script>${LABEL_MANAGE_SCRIPT}</script>`,
     canEdit: false,
-    username: v.username,
   });
 }
 
@@ -659,7 +650,6 @@ export function visitsDashboardLayout(v: VisitsDashboardView): string {
   ${lists}
 </div>`,
     canEdit: false,
-    username: v.username,
   });
 }
 

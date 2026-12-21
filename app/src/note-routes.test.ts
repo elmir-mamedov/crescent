@@ -26,7 +26,7 @@ async function withNotes(
     await writes.createSpace("Docs");
     await writes.createPage("docs", "Page", "The phrase worth keeping.\n");
     registerFormParser(app);
-    registerNoteRoutes(app, { username: "elmir", content, writes });
+    registerNoteRoutes(app, { content, writes });
 
     const body = async () => splitFrontmatter((await content.loadRaw("docs/page"))!.raw).body;
     const post = async (fields: Record<string, string>) => {

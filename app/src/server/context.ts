@@ -10,8 +10,6 @@ import type { Render } from "./render.js";
 export interface Site {
   /** SITE_TITLE, which every page's title carries. */
   siteTitle: string;
-  /** The account's name, which the views show; "" with sign-in off, which they read as no account. */
-  username: string;
   content: Content;
   git: Git;
   /** Every write the viewer makes goes through here, which commits it. */

@@ -39,7 +39,7 @@ function findNode(nodes: PageNode[], slug: string): PageNode | null {
   return null;
 }
 
-export function makeRender({ siteTitle, username, content, git, seen, pageCounter }: Site) {
+export function makeRender({ siteTitle, content, git, seen, pageCounter }: Site) {
   /**
    * The space a key names, or null. Membership in the space list doubles as the
    * traversal guard: spaceKeyOf("../etc") yields "..", which is not a space.
@@ -119,7 +119,7 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     if (!page) {
       return {
         status: 404,
-        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username),
+        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces),
       };
     }
 
@@ -149,7 +149,6 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
         archivedAt: page.data.archivedAt,
         underArchived,
         notice: options.notice,
-        username: username,
       });
       return { status: 200, html };
     }
@@ -204,7 +203,6 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       archivedAt: page.data.archivedAt,
       underArchived,
       notice: options.notice,
-      username: username,
       visit: options.visit === true && page.slug !== spaceKey && Boolean(page.data.id),
     });
     return { status: 200, html };
@@ -223,7 +221,6 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       contentHtml: `<p>${escapeHtml(notice.text)}</p>`,
       canEdit: false,
       notice,
-      username: username,
     });
   }
 
@@ -240,7 +237,7 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     if (!page) {
       return {
         status: 404,
-        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username),
+        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces),
       };
     }
 
@@ -273,7 +270,6 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       raw: isInstructions ? splitFrontmatter(raw).body : raw,
       error: options.error,
       notice: options.notice,
-      username: username,
       instructions: isInstructions ? { cap: CHAR_CAP, spaceTitle } : undefined,
     });
     return { status: options.error ? 400 : 200, html };
@@ -297,7 +293,7 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     const space = await findSpace(spaceKey);
     if (!space) {
       const spaces = await content.spaces();
-      reply.code(404).type("text/html").send(notFound(siteTitle, spaceKey, spaces, username));
+      reply.code(404).type("text/html").send(notFound(siteTitle, spaceKey, spaces));
       return null;
     }
     return space;

@@ -227,7 +227,6 @@ const chat = makeChat({
 // the local-only guard go first.
 const site: Site = {
   siteTitle: SITE_TITLE,
-  username: "",
   content,
   git,
   writes,
