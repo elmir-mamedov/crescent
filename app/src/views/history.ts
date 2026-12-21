@@ -33,7 +33,6 @@ export interface DiffView {
   revSubject?: string | null;
   /** Parsed word-diff for the shown revision; no `line` entries ⇒ no textual change. */
   lines: DiffLine[];
-  username?: string | null;
 }
 
 /** A small pill labeling who made an edit, inferred from the commit-message suffix. */
@@ -111,7 +110,7 @@ export function diffLayout(v: DiffView): string {
 <html lang="en">
 ${renderHead(`History ${escapeHtml(v.title)} · ${escapeHtml(v.siteTitle)}`, SIDEBAR_RENDER_HOLD)}
 <body>
-${sessionCorner(v.username, v.spaceKey, v.activeSlug)}
+${sessionCorner(v.spaceKey, v.activeSlug)}
 ${tabStrip(`History ${v.title}`)}
 ${sidebarHtml(v.siteTitle, v.spaces, v.spaceKey, v.tree, v.activeSlug, false, v.labelSet)}
 <main class="content">

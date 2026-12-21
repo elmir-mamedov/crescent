@@ -277,7 +277,6 @@ test("telemetry: a page shown counts as opened; a folder, a missing page and a p
     const opened: string[] = [];
     const render = makeRender({
       siteTitle: "KB",
-      username: "",
       content,
       git,
       writes,

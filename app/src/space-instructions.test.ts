@@ -235,7 +235,6 @@ async function withEditor(run: (ctx: { app: FastifyInstance; kb: TempKb; content
     await writes.createSpace("DE");
     const site = {
       siteTitle: "KB",
-      username: "",
       content,
       git: makeGit(kb.dir),
       writes,

@@ -10,7 +10,7 @@ import type { ServerContext } from "./context.js";
 
 export function registerSiteExportRoutes(
   app: FastifyInstance,
-  { content, siteTitle, username }: Pick<ServerContext, "content" | "siteTitle" | "username">,
+  { content, siteTitle }: Pick<ServerContext, "content" | "siteTitle">,
   appDir: string
 ): void {
   app.get("/_site/*", async (req, reply) => {
@@ -21,7 +21,7 @@ export function registerSiteExportRoutes(
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username));
+        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces));
     }
     return reply
       .header("content-disposition", attachment(site.filename))

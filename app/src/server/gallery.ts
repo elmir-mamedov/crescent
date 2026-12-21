@@ -7,7 +7,7 @@ import type { ServerContext } from "./context.js";
 import { errorMessage, formString, queryString, queryStrings } from "./http.js";
 
 export async function registerGalleryRoutes(app: FastifyInstance, ctx: ServerContext): Promise<void> {
-  const { siteTitle, username, content, writes } = ctx;
+  const { siteTitle, content, writes } = ctx;
   const { dashboardSpace, findSpace, spaceChrome } = ctx.render;
   const deletions = makeRecentDeletions();
 
@@ -52,7 +52,6 @@ export async function registerGalleryRoutes(app: FastifyInstance, ctx: ServerCon
       added,
       pages,
       notice,
-      username: username,
     });
   }
 
@@ -76,7 +75,7 @@ export async function registerGalleryRoutes(app: FastifyInstance, ctx: ServerCon
     const spaceKey = formString(req.body, "space") ?? "";
     const space = await findSpace(spaceKey);
     if (!space) {
-      return reply.code(404).type("text/html").send(notFound(siteTitle, spaceKey, await content.spaces(), username));
+      return reply.code(404).type("text/html").send(notFound(siteTitle, spaceKey, await content.spaces()));
     }
     const image = formString(req.body, "image") ?? "";
     const refuse = async (code: number, text: string) =>

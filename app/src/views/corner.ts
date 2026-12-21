@@ -6,19 +6,11 @@ import { SIDEBAR_SHOW_BUTTON } from "./sidebar.js";
 import { TELEMETRY_CARD, TELEMETRY_DIALOG, TELEMETRY_HELP_SECTION, TELEMETRY_SCRIPT } from "./telemetry.js";
 
 /**
- * The tools pinned to the top-right corner of every page past sign-in (Show
- * sidebar, chat, gallery, space instructions, dashboards, theme, feedback, help, Quit and the
- * session), their dialogs and scripts, and the cards that say an update is out,
- * that the KB changed under the page, or that ask about usage statistics.
+ * The tools pinned to the top-right corner of every page (Show sidebar, chat,
+ * gallery, space instructions, dashboards, theme, feedback, help and Quit),
+ * their dialogs and scripts, and the cards that say an update is out, that the
+ * KB changed under the page, or that ask about usage statistics.
  */
-
-function sessionActions(username?: string | null): string {
-  if (!username) return "";
-  return `<form class="session-actions" method="post" action="/_logout">
-    <span class="session-user">${escapeHtml(username)}</span>
-    <button class="button secondary" type="submit">Log out</button>
-  </form>`;
-}
 
 /**
  * Sun/moon button that flips the color theme. Which glyph shows is decided in
@@ -90,19 +82,15 @@ function galleryLink(spaceKey: string, here?: CornerHere): string {
 }
 
 /**
- * Chat + dashboard + theme toggle + Help + username + Log out pinned to the
- * top-right corner, with the chat drawer the first of them opens. Every page
- * that draws it is past sign-in; with sign-in off there is no username, so the
- * corner keeps its tools and drops only the session part.
- */
-/**
+ * Chat + dashboard + theme toggle + Help pinned to the top-right corner, with
+ * the chat drawer the first of them opens.
+ *
  * `follow`: the page reloads when the KB changes under it (CHANGES_SCRIPT). The
  * editor doesn't, since a reload would take the reader's unsaved edits with it.
  * `here`: the corner page the view is. A space's instructions file is that page
  * wherever it opens (read, edited, diffed), so its slug says so on its own.
  */
 export function sessionCorner(
-  username?: string | null,
   spaceKey = "",
   chatSlug = "",
   follow = true,
@@ -124,7 +112,6 @@ export function sessionCorner(
     ${themeToggle()}
     ${FEEDBACK_BUTTON}
     <button type="button" class="button secondary" data-help-open>Help</button>
-    ${sessionActions(username)}
     ${desktop ? QUIT_BUTTON : ""}
   </div>
 <div class="update-card" data-update role="status" aria-live="polite" hidden></div>

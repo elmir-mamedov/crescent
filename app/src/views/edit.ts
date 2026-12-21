@@ -24,7 +24,6 @@ export interface EditView {
   raw: string;
   error?: string;
   notice?: string;
-  username?: string | null;
   /**
    * Set when this is a space's instructions file. Swaps the slug-rename field
    * (renaming it would break the mechanism that finds it) for a character
@@ -47,7 +46,6 @@ export interface DeleteView {
   fsPath: string;
   isSection: boolean;
   affectedCount: number;
-  username?: string | null;
 }
 
 export function deleteLayout(v: DeleteView): string {
@@ -74,7 +72,6 @@ ${affected}
   <a class="button secondary" href="${pagePath}">Cancel</a>
 </form>`,
     canEdit: false,
-    username: v.username,
   });
 }
 
@@ -118,7 +115,7 @@ ${escapeHtml(v.raw)}</textarea>`;
 <html lang="en">
 ${renderHead(`Edit ${escapeHtml(v.title)} · ${escapeHtml(v.siteTitle)}`, SIDEBAR_RENDER_HOLD)}
 <body>
-${sessionCorner(v.username, v.spaceKey, v.activeSlug, false)}
+${sessionCorner(v.spaceKey, v.activeSlug, false)}
 ${tabStrip(`Edit ${v.title}`, { scrollMemory: false })}
 ${sidebarHtml(v.siteTitle, v.spaces, v.spaceKey, v.tree, v.activeSlug, false, v.labelSet)}
 <main class="content editor-content">

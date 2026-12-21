@@ -473,8 +473,6 @@ body.dragging-page .space-current{
 /* A diagram drawn light for print (MERMAID_SCRIPT), shown only there. */
 .mermaid-print{display:none}
 .confirm-actions{display:flex; gap:8px; align-items:center; margin-top:16px}
-.session-actions{display:inline-flex; align-items:center; gap:8px; margin:0}
-.session-user{color:var(--muted); font-size:13px}
 .session-corner{position:fixed; top:12px; right:16px; z-index:50;
   display:flex; align-items:center; gap:8px}
 /* The corner's two icon buttons share one box; only the theme toggle swaps its

@@ -165,7 +165,6 @@ async function visitsSite() {
   const visits = makeVisits(kb.dir);
   const site = {
     siteTitle: "KB",
-    username: "",
     content,
     git,
     writes,

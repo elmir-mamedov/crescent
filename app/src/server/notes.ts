@@ -50,7 +50,7 @@ function noteKindOf(value: string | null): NoteKind | undefined {
 
 export function registerNoteRoutes(
   app: FastifyInstance,
-  { username, content, writes }: Pick<ServerContext, "username" | "content" | "writes">
+  { content, writes }: Pick<ServerContext, "content" | "writes">
 ): void {
   /**
    * Add, edit or resolve an inline note. Fetch-driven like `/_move`, because the
@@ -160,7 +160,6 @@ export function registerNoteRoutes(
         id: newNoteId(),
         kind,
         at: noteStamp(),
-        by: username,
         quote: quote || undefined,
         text,
       });

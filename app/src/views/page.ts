@@ -75,7 +75,6 @@ export interface PageView {
   /** A space's archive: the sidebar marks its Archive link, and no page is open. */
   isArchiveView?: boolean;
   notice?: ViewNotice;
-  username?: string | null;
   /** The corner page this view is (the gallery, a dashboard), marked in the corner. */
   corner?: CornerHere;
   /** Count the page as visited once it has been on screen a while (views/visits.ts). */
@@ -93,7 +92,6 @@ export interface ArchiveView {
   /** Its archived pages, under the folders that hold them. */
   archiveTree: PageNode[];
   titles: Map<string, string>;
-  username?: string | null;
 }
 
 export interface ViewNotice {
@@ -210,7 +208,7 @@ export function layout(v: PageView): string {
 <html lang="en">
 ${renderHead(`${escapeHtml(v.title)} · ${escapeHtml(v.siteTitle)}`, `${SIDEBAR_RENDER_HOLD}${mathCss}`)}
 <body>
-${sessionCorner(v.username, v.spaceKey, v.activeSlug, true, v.corner)}
+${sessionCorner(v.spaceKey, v.activeSlug, true, v.corner)}
 ${tabStrip(v.title)}
 ${sidebarHtml(v.siteTitle, v.spaces, v.spaceKey, v.tree, v.activeSlug, v.isArchiveView, v.labelSet)}
 <main class="content">
@@ -265,7 +263,6 @@ export interface FolderView {
    */
   underArchived?: boolean;
   notice?: ViewNotice;
-  username?: string | null;
 }
 
 /**
@@ -319,7 +316,7 @@ export function folderLayout(v: FolderView): string {
 <html lang="en">
 ${renderHead(`${escapeHtml(v.title)} · ${escapeHtml(v.siteTitle)}`, SIDEBAR_RENDER_HOLD)}
 <body>
-${sessionCorner(v.username, v.spaceKey, v.activeSlug)}
+${sessionCorner(v.spaceKey, v.activeSlug)}
 ${tabStrip(v.title)}
 ${sidebarHtml(v.siteTitle, v.spaces, v.spaceKey, v.tree, v.activeSlug, false, v.labelSet)}
 <main class="content">
@@ -368,15 +365,13 @@ export function archiveLayout(v: ArchiveView): string {
     contentHtml: archiveHtml,
     canEdit: false,
     isArchiveView: true,
-    username: v.username,
   });
 }
 
 export function notFound(
   siteTitle: string,
   slug: string,
-  spaces: SpaceInfo[],
-  username?: string | null
+  spaces: SpaceInfo[]
 ): string {
   return layout({
     siteTitle,
@@ -388,7 +383,6 @@ export function notFound(
     title: "Not found",
     contentHtml: `<p>No page exists at <code>/${escapeHtml(slug)}</code>.</p>`,
     canEdit: false,
-    username,
   });
 }
 

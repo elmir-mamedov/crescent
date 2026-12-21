@@ -11,7 +11,7 @@ import type { ServerContext } from "./context.js";
 import { errorMessage, formString, pagePath, queryString } from "./http.js";
 
 export function registerSpaceRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const { siteTitle, username, content, writes } = ctx;
+  const { siteTitle, content, writes } = ctx;
   const { renderEditPage } = ctx.render;
 
   // Home: the spaces landing grid (each top-level folder is a space).
@@ -22,7 +22,6 @@ export function registerSpaceRoutes(app: FastifyInstance, ctx: ServerContext): v
       spacesLayout({
         siteTitle: siteTitle,
         spaces,
-        username: username,
       })
     );
   });
@@ -42,7 +41,6 @@ export function registerSpaceRoutes(app: FastifyInstance, ctx: ServerContext): v
             siteTitle: siteTitle,
             spaces: await content.spaces("all"),
             notice,
-            username: username,
           })
         );
     }
@@ -75,7 +73,6 @@ export function registerSpaceRoutes(app: FastifyInstance, ctx: ServerContext): v
         spacesLayout({
           siteTitle: siteTitle,
           spaces: await content.spaces("all"),
-          username: username,
           ...extra,
         })
       );
@@ -198,7 +195,7 @@ export function registerSpaceRoutes(app: FastifyInstance, ctx: ServerContext): v
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, spaceKey, spaces, username));
+        .send(notFound(siteTitle, spaceKey, spaces));
     }
 
     try {

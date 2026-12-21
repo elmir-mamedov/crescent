@@ -14,7 +14,7 @@ import type { ServerContext } from "./context.js";
 import { attachment, errorMessage, formString, pagePath, queryString } from "./http.js";
 
 export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const { siteTitle, username, content, git, writes } = ctx;
+  const { siteTitle, content, git, writes } = ctx;
   const { renderEditPage, renderPage, renderSystemNotice, spaceChrome } = ctx.render;
 
   /** True when the slug resolves to a folder (a pure container with no body). */
@@ -48,7 +48,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (!page) {
       return {
         status: 404,
-        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username),
+        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces),
       };
     }
 
@@ -79,7 +79,6 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
       revDate: commit?.date ?? null,
       revSubject: commit?.subject ?? null,
       lines,
-      username: username,
     });
     return { status: 200, html };
   }
@@ -94,7 +93,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (!preview) {
       return {
         status: 404,
-        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username),
+        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces),
       };
     }
 
@@ -114,7 +113,6 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
         fsPath: preview.fsPath,
         isSection: preview.isSection,
         affectedCount: preview.affectedFsPaths.length,
-        username: username,
       }),
     };
   }
@@ -190,7 +188,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username));
+        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces));
     }
 
     const { mutation, commitError } = written;
@@ -243,7 +241,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username));
+        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces));
     }
 
     const { page, renamed, renameError } = written.mutation;
@@ -277,7 +275,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username));
+        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces));
     }
     const [page, titles, ids] = await Promise.all([
       content.loadRaw(slug),
@@ -289,7 +287,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username));
+        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces));
     }
     const download = await downloadPage(content, page.raw, {
       slug: page.slug,
@@ -369,7 +367,7 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username));
+        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces));
     }
 
     const { mutation, commitError } = written;

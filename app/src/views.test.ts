@@ -57,7 +57,6 @@ function pageView(overrides: Partial<PageView> = {}): PageView {
     titles: new Map([["kb25/notes", "Notes"]]),
     title: "Notes",
     contentHtml: "<p>hi</p>",
-    username: "alice",
     ...overrides,
   };
 }
@@ -110,7 +109,6 @@ function dashboardView(overrides: Partial<DashboardView> = {}): DashboardView {
       newestAt: "2026-08-17T11:00:00Z",
     },
     now: Date.parse("2026-08-17T12:00:00Z"),
-    username: "alice",
     ...overrides,
   };
 }
@@ -124,7 +122,6 @@ function galleryView(overrides: Partial<GalleryView> = {}): GalleryView {
     titles: new Map([["kb25", "KB25"]]),
     spaceTitle: "KB25",
     images: [{ path: "shot.png", size: 1024, modified: 0 }],
-    username: "alice",
     ...overrides,
   };
 }
@@ -147,7 +144,6 @@ function dashboardsView(overrides: Partial<DashboardsView> = {}): DashboardsView
         valueLabel: "open tasks",
       },
     ],
-    username: "alice",
     ...overrides,
   };
 }
@@ -176,7 +172,6 @@ function allSpacesView(overrides: Partial<AllSpacesDashboardsView> = {}): AllSpa
       { key: "kb25", title: "KB25", stats: stats(1) },
       { key: "physics", title: "Physics", icon: "⚛️", stats: stats(2) },
     ],
-    username: "alice",
     ...overrides,
   };
 }
@@ -206,7 +201,6 @@ function labelsView(overrides: Partial<LabelsDashboardView> = {}): LabelsDashboa
     results: [
       { slug: "kb25/ops/deploy", title: "Deploy", labels: ["Draft", "Legacy"], text: "How we ship." },
     ],
-    username: "alice",
     ...overrides,
   };
 }
@@ -617,7 +611,6 @@ function folderView(overrides: Partial<FolderView> = {}): FolderView {
     titles: new Map([["kb25/box", "Box"]]),
     title: "Box",
     children: [],
-    username: "alice",
     ...overrides,
   };
 }
@@ -660,7 +653,6 @@ function spacesView(overrides: Partial<SpacesView> = {}): SpacesView {
     spaces: [
       { key: "kb25", title: "KB25", summary: "Notes", icon: "📘", archived: false },
     ],
-    username: "alice",
     ...overrides,
   };
 }
@@ -935,7 +927,6 @@ function archiveView(overrides: Partial<ArchiveView> = {}): ArchiveView {
       }),
     ],
     titles: new Map([["kb25", "KB25"]]),
-    username: "alice",
     ...overrides,
   };
 }
@@ -1532,7 +1523,6 @@ test("dashboard: no button outside a space, where it would report on nothing", (
   const html = spacesLayout({
     siteTitle: "KB",
     spaces: [{ key: "kb25", title: "KB25", archived: false }],
-    username: "alice",
   } satisfies SpacesView);
   // The stylesheet still carries the rule — it is the anchor that must be absent.
   assert.doesNotMatch(html, /class="dash-button"/);
@@ -1551,7 +1541,6 @@ test("gallery: no button outside a space, and the key is URL-encoded inside one"
   const home = spacesLayout({
     siteTitle: "KB",
     spaces: [{ key: "kb25", title: "KB25", archived: false }],
-    username: "alice",
   } satisfies SpacesView);
   assert.doesNotMatch(home, /class="gallery-button"/);
   assert.match(layout(pageView({ spaceKey: "a b&c" })), /href="\/_gallery\?space=a%20b%26c"/);
@@ -1883,7 +1872,6 @@ function editView(over: Partial<EditView> = {}): EditView {
     titles: new Map([["kb25/notes", "Notes"]]),
     title: "Notes",
     raw: "---\ntitle: Notes\n---\n# Notes\n",
-    username: "elmir",
     ...over,
   };
 }
@@ -2168,7 +2156,7 @@ test("views: every inline script in every layout parses as JavaScript", () => {
     ["dashboard", dashboardLayout(dashboardView())],
     ["dashboards", dashboardsLayout(dashboardsView())],
     ["labels", labelsDashboardLayout(labelsView())],
-    ["spaces", spacesLayout({ siteTitle: "KB", spaces: [], username: "u" } as SpacesView)],
+    ["spaces", spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView)],
     ["edit", editLayout(editView())],
     [
       "edit-instructions",
@@ -2506,20 +2494,17 @@ test("Help documents section linking and the pin syntax", () => {
   assert.match(html, /\{#my-anchor\}/);
 });
 
-test("views: with sign-in off the corner keeps its tools but drops Log out", () => {
-  const html = spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView);
+test("views: the corner holds its tools, and no Log out, since there is no sign-in", () => {
+  const html = spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView);
   assert.match(html, /class="session-corner"/);
   assert.match(html, /data-help-open/);
   assert.match(html, /data-theme-toggle/);
-  assert.doesNotMatch(html, /\/_logout/);
-
-  const signedIn = spacesLayout({ siteTitle: "KB", spaces: [], username: "alice" } as SpacesView);
-  assert.match(signedIn, /action="\/_logout"/);
+  assert.doesNotMatch(html, /\/_logout|Log out/);
 });
 
 test("views: every page with the corner carries a hidden update card that asks /_update", () => {
   for (const html of [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ]) {
     assert.match(html, /<div class="update-card" data-update role="status" aria-live="polite" hidden><\/div>/);
@@ -2545,7 +2530,7 @@ test("views: after an update the card says so from the server's record, and clos
 
 test("views: every page with the corner can ask about usage statistics, and Help can change the answer", () => {
   for (const html of [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ]) {
     assert.match(html, /<div class="update-card" data-telemetry role="region" aria-label="Usage statistics" hidden><\/div>/);
@@ -2604,7 +2589,7 @@ test("feedback #21: the update gate escapes what the server says, and follows an
 
 test("views: every page with the corner offers feedback, through /_feedback", () => {
   for (const html of [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ]) {
     assert.match(html, /<button type="button" class="feedback-button" data-feedback-open aria-label="Send feedback"/);
@@ -2831,7 +2816,7 @@ function asDesktop<T>(render: () => T): T {
 
 test("views: a server started from a terminal offers no Quit", () => {
   for (const html of [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ]) {
     assert.doesNotMatch(html, /data-quit-open/);
@@ -2961,7 +2946,7 @@ test("views: a page change waits behind the feedback dialog instead of reloading
 
 test("views: a launcher-started server's corner offers Quit, behind a confirmation", () => {
   for (const html of asDesktop(() => [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ])) {
     assert.match(html, /<button type="button" class="quit-button" data-quit-open aria-label="Quit crescent"/);
@@ -2973,7 +2958,7 @@ test("views: a launcher-started server's corner offers Quit, behind a confirmati
 
 test("views: every page of a launcher-started server hears that KB25 quit", () => {
   for (const html of asDesktop(() => [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ])) {
     const head = html.slice(0, html.indexOf("</head>"));

@@ -14,7 +14,7 @@ import { queryString } from "./http.js";
 const LIST_LENGTH = 10;
 
 export function registerVisitRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const { siteTitle, username, content, visits } = ctx;
+  const { siteTitle, content, visits } = ctx;
   const { dashboardSpace, spaceChrome } = ctx.render;
 
   /**
@@ -72,7 +72,6 @@ export function registerVisitRoutes(app: FastifyInstance, ctx: ServerContext): v
         visited: pages.filter((page) => page.days > 0).length,
         most,
         least,
-        username,
       })
     );
   });

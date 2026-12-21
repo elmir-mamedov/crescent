@@ -28,7 +28,7 @@ export const LABEL_FILTER_MAX = 10;
 export const LABELS_SEARCH_LIMIT = 50;
 
 export function registerLabelRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const { siteTitle, username, content, writes } = ctx;
+  const { siteTitle, content, writes } = ctx;
   const { dashboardSpace, findSpace, renderPage, spaceChrome } = ctx.render;
 
   /**
@@ -98,7 +98,6 @@ export function registerLabelRoutes(app: FastifyInstance, ctx: ServerContext): v
       query,
       results,
       notice,
-      username: username,
     });
   }
 
@@ -140,7 +139,7 @@ export function registerLabelRoutes(app: FastifyInstance, ctx: ServerContext): v
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username));
+        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces));
     }
 
     if (written.commitError) {
@@ -171,7 +170,7 @@ export function registerLabelRoutes(app: FastifyInstance, ctx: ServerContext): v
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, formString(req.body, "space") ?? "", spaces, username));
+        .send(notFound(siteTitle, formString(req.body, "space") ?? "", spaces));
     }
 
     let written: Written<LabelMutation>;
