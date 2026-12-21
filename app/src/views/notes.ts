@@ -549,17 +549,8 @@ export const NOTES_SCRIPT = `
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: body.toString(),
     })
-      .then((response) => {
-        // A session that expired redirects to the login page; reloading lands
-        // the reader there rather than failing silently.
-        if (response.redirected) {
-          window.location.reload();
-          return null;
-        }
-        return response.json().catch(() => ({ ok: false, error: "Could not save the note." }));
-      })
+      .then((response) => response.json().catch(() => ({ ok: false, error: "Could not save the note." })))
       .then((result) => {
-        if (!result) return;
         if (result.ok) refresh();
         else fail(result.error || "Could not save the note.", button);
       })

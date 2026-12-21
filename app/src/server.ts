@@ -31,7 +31,6 @@ import { installedKbDir, sameDir } from "./dev-kb.js";
 import { addExampleSpace } from "./example-space.js";
 import { configureViews } from "./views.js";
 import { registerArchiveRoutes } from "./server/archive.js";
-import { registerAuth } from "./server/auth.js";
 import { registerChangeRoutes } from "./server/changes.js";
 import { registerChatRoutes } from "./server/chat.js";
 import type { ServerContext, Site } from "./server/context.js";
@@ -43,6 +42,7 @@ import { registerGalleryRoutes } from "./server/gallery.js";
 import { registerPagePolicy } from "./server/page-policy.js";
 import { registerFormParser } from "./server/http.js";
 import { registerLabelRoutes } from "./server/labels.js";
+import { registerLocalOnly } from "./server/local-only.js";
 import { forwardMovedPort } from "./server/moved-port.js";
 import { registerMoveRoutes } from "./server/move.js";
 import { registerNoteRoutes } from "./server/notes.js";
@@ -91,33 +91,26 @@ if (!install && !envFlag("KB25_DEV_REAL_KB")) {
     process.exit(1);
   }
 }
-// Loopback-only by default, so the viewer is reachable from this machine and
-// nowhere else. Fastify binds both 127.0.0.1 and ::1 for "localhost". Leave it
-// there: a wider bind publishes a sign-in form backed by one static credential
-// pair, in cleartext unless something in front of it terminates TLS.
+// Loopback only, so the viewer is reachable from this machine and nowhere
+// else. Fastify binds both 127.0.0.1 and ::1 for "localhost". crescent has no
+// sign-in: whatever reaches the port can read and change every page and run
+// the chat, so a wider bind is refused rather than published. (AUTH_DISABLED,
+// which installed copies still set, and the old AUTH_* sign-in are ignored.)
 const HOST = process.env.HOST ?? "localhost";
+if (!isLoopbackHost(HOST)) {
+  log.error(
+    `HOST must be a loopback address such as localhost, not "${HOST}": crescent has no ` +
+      "sign-in, so a wider bind would hand the whole KB, editable, to the network."
+  );
+  process.exit(1);
+}
 const PORT = Number(process.env.PORT ?? 4000);
 const SITE_TITLE = process.env.SITE_TITLE ?? "Knowledge Base";
 
-// Sign-in off, for a personal install only this machine can reach (the
-// one-line installer sets it). Refused on a wider bind, where it would publish
-// the whole KB, editable, to the network. Off, AUTH_USERNAME is "", which the
-// views read as "no account": no username, no Log out.
-const AUTH_DISABLED = envFlag("AUTH_DISABLED");
-if (AUTH_DISABLED && !isLoopbackHost(HOST)) {
-  log.error(`AUTH_DISABLED needs a loopback HOST such as localhost, not "${HOST}".`);
-  process.exit(1);
-}
-const AUTH_USERNAME = AUTH_DISABLED ? "" : requireEnv("AUTH_USERNAME");
-const AUTH_PASSWORD = AUTH_DISABLED ? "" : requireEnv("AUTH_PASSWORD");
-const AUTH_SESSION_SECRET = AUTH_DISABLED
-  ? crypto.randomBytes(32).toString("base64url")
-  : requireEnv("AUTH_SESSION_SECRET");
 // A server a launcher started (KB25.app, the Start-menu shortcut) has no
 // terminal to stop it. KB25's window stops it when it closes (POST /_quit),
-// and a page in an ordinary browser tab gets a Quit button. Loopback only: on
-// a wider bind it would let any visitor stop the server.
-const DESKTOP = envFlag("KB25_DESKTOP") && isLoopbackHost(HOST);
+// and a page in an ordinary browser tab gets a Quit button.
+const DESKTOP = envFlag("KB25_DESKTOP");
 // Writes to the KB that open pages should show: an agent's through MCP, a
 // pull's, another editor's. Each page is rendered with the feed's cursor and
 // follows it from there on GET /_changes.
@@ -170,14 +163,9 @@ const writes = makeKbWrites({
   log: logs("kb"),
   pageWritten: (slug) => pageCounter.count("editor", slug),
 });
-// TRUST_PROXY only when the viewer really does sit behind one: it makes Fastify
-// believe `x-forwarded-*`, which is what lets `req.protocol` and `req.ip` report
-// the client rather than the proxy. Believing those headers unproxied would let
-// any caller spoof both, and `req.ip` keys the sign-in lockout.
 const app = Fastify({
   logger: false,
   bodyLimit: 5 * 1024 * 1024,
-  trustProxy: envFlag("TRUST_PROXY"),
 });
 
 // In-app updates, for an installed copy only: a checkout has no VERSION or
@@ -232,23 +220,14 @@ const chat = makeChat({
   pages: async () => flatten(await content.tree("all")),
 });
 
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    log.error(`Missing required environment variable: ${name}`);
-    process.exit(1);
-  }
-  return value;
-}
-
 // --- routes ---------------------------------------------------------------
 // One module per feature under server/. A hook reaches every route of this
 // instance, whenever it was added, but a scoped plugin (the gallery's and
 // feedback's uploads) keeps only the hooks added before it: the error log and
-// sign-in go first.
+// the local-only guard go first.
 const site: Site = {
   siteTitle: SITE_TITLE,
-  username: AUTH_USERNAME,
+  username: "",
   content,
   git,
   writes,
@@ -261,14 +240,7 @@ const ctx: ServerContext = { ...site, render: makeRender(site) };
 registerErrorLog(app, logs("http"));
 registerFormParser(app);
 registerPagePolicy(app);
-registerAuth(app, {
-  siteTitle: SITE_TITLE,
-  disabled: AUTH_DISABLED,
-  username: AUTH_USERNAME,
-  password: AUTH_PASSWORD,
-  sessionSecret: AUTH_SESSION_SECRET,
-  desktop: DESKTOP,
-});
+registerLocalOnly(app);
 await registerStaticRoutes(app, { kbDir: KB_DIR, content, appDir: path.join(__dirname, "..") });
 registerWidgetRoutes(app, ctx);
 registerSpaceRoutes(app, ctx);

@@ -49,7 +49,7 @@ const FAVICON_TAGS = `<link rel="icon" href="/favicon.ico" sizes="any" />
  * ordinary browser tab; KB25's own window quits by being closed, and hides it.
  * The tab that quits tells the others over a BroadcastChannel, so each shows
  * that KB25 has quit instead of failing on its next click. Runs in <head> on
- * every page, the sign-in page included, to hear that.
+ * every page, to hear that.
  */
 const QUIT_SCRIPT = `
 (() => {

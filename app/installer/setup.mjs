@@ -321,10 +321,9 @@ async function ensureSettings() {
     p.envFile,
     [
       "# crescent settings, written by the installer and kept across updates.",
-      "# Sign-in is off: crescent only answers on this computer (localhost).",
+      "# crescent only answers on this computer (localhost).",
       `KB_DIR=${kbDir}`,
       `PORT=${await freePort(PORT_FROM)}`,
-      "AUTH_DISABLED=1",
       "",
     ].join("\n")
   );

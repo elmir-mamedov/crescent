@@ -279,13 +279,6 @@ export const SEARCH_SCRIPT = `
         signal: controller.signal,
         headers: { accept: "application/json" },
       });
-      // An expired session 303s to the sign-in page, which fetch follows — so a
-      // stale tab would get HTML with response.ok true. Reload so the user lands
-      // on the login form instead of an empty dropdown.
-      if (response.redirected) {
-        window.location.reload();
-        return;
-      }
       const result = await response.json();
       if (!response.ok || !result.ok) {
         clearList();

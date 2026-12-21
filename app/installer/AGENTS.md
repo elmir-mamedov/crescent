@@ -27,7 +27,7 @@ An update restarts crescent on the new version.
 ## An installed copy
 
 - Every install and update trims the private Node.js to its `node` program (no npm, no headers), so nothing an installed copy runs may count on npm. It keeps working without git, too.
-- It runs with sign-in off (`AUTH_DISABLED=1`, loopback only).
+- It runs on loopback only, as every crescent does, since crescent has no sign-in. Copies installed before 0.27.0 still set `AUTH_DISABLED=1` in their `.env`, which the server ignores.
 - It listens on the first free port from 25250, written to its `.env`, clear of the 4000 that dev servers start on.
 - An install or update moves a copy that KB25 0.5.0 or earlier put on 4000–4099 there. The restarted server answers the old port for five minutes (`KB25_MOVED_FROM`), so the page that started the update finds the new version. Drop that move once those copies have updated.
 - Its folders, `kb25.zip`, the `KB25_*` variables and the rest keep the `kb25` spelling (`docs/naming.md`).

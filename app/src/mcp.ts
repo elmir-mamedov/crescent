@@ -84,9 +84,8 @@ if (!fs.existsSync(KB_DIR)) {
 const SITE_TITLE = process.env.SITE_TITLE ?? "Knowledge Base";
 /**
  * The `by=` line on a note this server writes. Fixed, not a tool parameter: the
- * web side does not let a writer choose its own byline either (it comes from
- * AUTH_USERNAME), and a parameter would let a model sign a pink note with a
- * person's name.
+ * web side does not let a writer choose its own byline either (it signs none),
+ * and a parameter would let a model sign a pink note with a person's name.
  */
 const NOTE_AUTHOR = "agent";
 /**

@@ -29,8 +29,7 @@ export function registerFormParser(app: FastifyInstance): void {
 const REDIRECT_BASE = new URL("http://crescent.invalid");
 
 /**
- * Where a redirect a request asked for (`/_login?next=`, a label form's
- * `returnTo`) may go: a path on this server, else "/". A browser reading the
+ * Where a redirect a request asked for (a label form's `returnTo`) may go: a path on this server, else "/". A browser reading the
  * Location header takes a backslash for a slash and drops tabs and newlines,
  * so "/\evil.com" and "/<TAB>/evil.com" leave the site exactly like
  * "//evil.com" does. Any whitespace or control character is refused, and what
@@ -44,7 +43,7 @@ export function safeRedirectPath(value: string | null): string {
   } catch {
     return "/";
   }
-  if (url.origin !== REDIRECT_BASE.origin || url.pathname === "/_login") return "/";
+  if (url.origin !== REDIRECT_BASE.origin) return "/";
   return value;
 }
 
