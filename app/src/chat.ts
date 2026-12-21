@@ -22,6 +22,7 @@ import {
   isModelName,
   type AgentEvent,
   type AgentStatus,
+  type TurnUsage,
   type Engine,
   type EngineId,
   type McpServerSpec,
@@ -150,8 +151,8 @@ export interface ChatDeps {
   /** Every page, live and archived, flattened: for the context line and the report. */
   pages: () => Promise<PageNode[]>;
   /**
-   * Where a turn that fails is logged, with the engine and the kind of
-   * failure: never the prompt, the reply or the engine's own error text.
+   * Where each turn is logged: the engine, and what the turn used or why it
+   * failed. Never the prompt, the reply or the engine's own error text.
    */
   log?: Log;
   now?: () => Date;
@@ -602,6 +603,10 @@ export function makeChat(deps: ChatDeps): Chat {
         }
         const failure = turnFailure(outcome, run.stopped, engine.name);
         if (failure) log.warn(`a ${engine.id} turn failed: ${failure}`);
+        else {
+          const took = Date.parse(now()) - Date.parse(at);
+          log.info(`a ${engine.id} turn ${run.stopped ? "was stopped" : "ended"}: ${usageText(outcome.model ?? input.model, took, outcome.result?.usage)}`);
+        }
       } catch (err) {
         log.error(`a ${engine.id} turn failed: ${errorKind(err)}`);
         const message: ChatMessage = { role: "error", text: errorText(err), at: now() };
@@ -675,6 +680,7 @@ export function makeChat(deps: ChatDeps): Chat {
           switch (event.type) {
             case "init":
               onStarted(event.sessionId);
+              if (event.model) outcome.model = event.model;
               break;
             case "text": {
               const text = (breakBefore ? "\n\n" : "") + event.text;
@@ -798,6 +804,8 @@ interface TurnOutcome {
   /** The turn's steps as they stand, by `n`. */
   steps: TurnStep[];
   result?: Extract<AgentEvent, { type: "result" }>;
+  /** The model that answered, when the engine says. */
+  model?: string;
   code: number | null;
   stderr: string;
 }
@@ -856,6 +864,29 @@ function turnFailure(outcome: Pick<TurnOutcome, "result" | "code">, stopped: boo
     return outcome.code === null ? "it was ended before it replied" : `it exited with code ${outcome.code} before it replied`;
   }
   return outcome.result.isError ? `${engineName} reported ${outcome.result.failure ?? "an error"}` : null;
+}
+
+/**
+ * What a turn that didn't fail used, for its line in the log: the model, how
+ * long it ran, and the model calls, tokens and cost the engine reports.
+ */
+function usageText(model: string | undefined, ms: number, usage: TurnUsage | undefined): string {
+  const parts = [model ?? "the default model", `${Math.max(0, Math.round(ms / 1000))} s`];
+  if (usage?.modelCalls !== undefined) parts.push(`${usage.modelCalls} model ${usage.modelCalls === 1 ? "call" : "calls"}`);
+  if (usage?.inputTokens !== undefined) {
+    const cached = usage.cachedTokens && usage.inputTokens ? ` (${Math.round((usage.cachedTokens / usage.inputTokens) * 100)}% cached)` : "";
+    parts.push(`${tokenCount(usage.inputTokens)} tokens in${cached}`);
+  }
+  if (usage?.outputTokens !== undefined) parts.push(`${tokenCount(usage.outputTokens)} out`);
+  if (usage?.costUsd !== undefined) parts.push(`$${usage.costUsd.toFixed(usage.costUsd < 0.1 ? 3 : 2)}`);
+  return parts.join(", ");
+}
+
+/** 950, 12.3k, 120k, 1.4M. */
+function tokenCount(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
 /** Why an engine can't take a turn, for the log. A broken one's detail can name a path, so it's left out. */

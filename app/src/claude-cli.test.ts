@@ -261,7 +261,7 @@ test("feedback #57: PDFs go in the same message, after the images and before the
 
 test("stream-json lines become init, text, tool and result events", () => {
   assert.deepEqual(read(INIT), [
-    { type: "init", sessionId: "s-1" },
+    { type: "init", sessionId: "s-1", model: "claude-opus-5-5" },
   ]);
   assert.deepEqual(read(DELTA), [{ type: "text", text: "demo" }]);
   assert.deepEqual(read(TOOL_USE), [
@@ -271,7 +271,32 @@ test("stream-json lines become init, text, tool and result events", () => {
     { type: "tool_result", toolUseId: "toolu_1", isError: false, text: '{"spaces":[]}' },
   ]);
   assert.deepEqual(read(RESULT), [
-    { type: "result", isError: false, text: "demo" },
+    { type: "result", isError: false, text: "demo", usage: { costUsd: 0.0174 } },
+  ]);
+});
+
+test("what a turn used is summed over every model it called, for the log", () => {
+  // As Claude Code 2.1 ends a turn that also made a side call to a smaller model.
+  const result = JSON.stringify({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "done",
+    num_turns: 4,
+    total_cost_usd: 0.2113,
+    usage: { input_tokens: 2, cache_read_input_tokens: 9000, cache_creation_input_tokens: 1000, output_tokens: 300 },
+    modelUsage: {
+      "claude-opus-5-5": { inputTokens: 10, outputTokens: 300, cacheReadInputTokens: 9000, cacheCreationInputTokens: 1000 },
+      "claude-haiku-5-5": { inputTokens: 500, outputTokens: 20, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
+    },
+  });
+  assert.deepEqual(read(result), [
+    {
+      type: "result",
+      isError: false,
+      text: "done",
+      usage: { modelCalls: 4, cachedTokens: 9000, inputTokens: 10510, outputTokens: 320, costUsd: 0.2113 },
+    },
   ]);
 });
 

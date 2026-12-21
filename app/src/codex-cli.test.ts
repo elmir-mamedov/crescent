@@ -51,7 +51,7 @@ test("a turn's lines become init, the aside as a notice, the tool call, and the 
     { type: "tool_result", toolUseId: "item_1", isError: false, text: '{"spaces":[]}' },
     { type: "text", text: "demo" },
     { type: "assistant", blocks: [{ type: "text", text: "demo" }] },
-    { type: "result", isError: false, text: "" },
+    { type: "result", isError: false, text: "", usage: { inputTokens: 87768, outputTokens: 140 } },
   ]);
 });
 
