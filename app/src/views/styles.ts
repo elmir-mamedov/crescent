@@ -1117,26 +1117,6 @@ html.has-find.has-tabs .toc{padding-top:58px}
 .notice.success{border-color:var(--success-border); background:var(--success-bg); color:var(--success-fg)}
 .notice.warning,.notice.archived{border-color:var(--warning-border); background:var(--warning-bg); color:var(--warning-fg)}
 .path-label{color:var(--muted); font-size:12px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.login-page{
-  min-height:100vh; align-items:center; justify-content:center; padding:24px;
-  background:var(--sidebar);
-}
-.login-panel{
-  width:100%; max-width:360px; border:1px solid var(--line); border-radius:8px;
-  background:var(--surface); padding:24px;
-}
-.login-panel h1{font-size:24px; line-height:1.2; margin:0 0 4px}
-.login-subtitle{color:var(--muted); margin:0 0 20px}
-.login-form{display:grid; gap:8px}
-.login-form label{font-size:13px; font-weight:700}
-.login-form input{
-  width:100%; border:1px solid var(--line); border-radius:6px; padding:8px 10px;
-  color:var(--fg); background:var(--surface);
-  font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-}
-.login-form input:focus{outline:2px solid var(--focus-ring-soft); border-color:var(--focus-ring)}
-.login-form button{margin-top:8px}
-.login-panel .notice{max-width:none; margin-bottom:16px}
 /* The update gate (updateGateLayout). */
 .gate-page{
   min-height:100vh; align-items:center; justify-content:center; padding:24px;

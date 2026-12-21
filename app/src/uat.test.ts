@@ -125,7 +125,7 @@ async function freePort(): Promise<number> {
 }
 
 test(
-  "uat: the app starts main's server on the installed copy's KB, on its own port, with sign-in off",
+  "uat: the app starts main's server on the installed copy's KB, on its own port, on loopback",
   { skip: process.platform === "win32" && "crescent UAT is a macOS app" },
   async () => {
     const { startScript } = await uat();
@@ -139,7 +139,7 @@ test(
         path.join(app, "node_modules", "tsx", "dist", "cli.mjs"),
         `import fs from "node:fs";
 import http from "node:http";
-const keys = ["KB_DIR", "KB25_DEV_REAL_KB", "KB25_DESKTOP", "HOST", "PORT", "AUTH_DISABLED"];
+const keys = ["KB_DIR", "KB25_DEV_REAL_KB", "KB25_DESKTOP", "HOST", "PORT"];
 const env = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
 fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ env, cwd: process.cwd(), argv: process.argv.slice(2) }));
 const server = http.createServer((req, res) => res.end("ok")).listen(Number(process.env.PORT), "localhost");
@@ -159,7 +159,6 @@ setTimeout(() => server.close(), 3000);
         KB25_DESKTOP: "1",
         HOST: "localhost",
         PORT: String(port),
-        AUTH_DISABLED: "1",
       });
       assert.equal(realpathSync(ran.cwd), realpathSync(app));
       assert.deepEqual(ran.argv, ["src/server.ts"]);

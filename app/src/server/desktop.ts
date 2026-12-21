@@ -10,7 +10,7 @@ import type { Chat } from "../chat.js";
 import type { Log } from "../log.js";
 
 export interface DesktopOptions {
-  /** KB25_DESKTOP, on a loopback HOST: without it neither route exists. */
+  /** KB25_DESKTOP: without it neither route exists. */
   desktop: boolean;
   chat: Chat;
   /** Stop serving and exit; `closeWindow` closes KB25's window too. */

@@ -3,8 +3,8 @@
  *
  * No other site may show crescent in a frame. A page that framed it could lay
  * its own decoy over crescent and steer a click onto a button underneath:
- * Delete space, Archive, Install the update. With sign-in off a click inside
- * the frame is crescent's own, so the Origin check lets it through (Security
+ * Delete space, Archive, Install the update. A click inside the frame is
+ * crescent's own, so the Origin check lets it through (Security
  * Review 2026-10, F5). crescent frames nothing of its own but a page's
  * widgets, at `/_embed/…`, whose policy lets only crescent's pages frame them
  * (`embedHeaders` in assets.ts).

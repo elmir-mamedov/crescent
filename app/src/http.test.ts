@@ -28,10 +28,6 @@ test("safeRedirectPath: anything a browser would take to another site goes home 
   assert.equal(safeRedirectPath(null), "/");
 });
 
-test("safeRedirectPath: never back to the sign-in form itself", () => {
-  for (const value of ["/_login", "/_login?next=/docs", "/_login#x"]) assert.equal(safeRedirectPath(value), "/", value);
-});
-
 test("attachment: a name a header can't carry goes in filename* as UTF-8, with an ASCII stand-in", () => {
   assert.equal(attachment("phys-website.zip"), 'attachment; filename="phys-website.zip"');
   assert.equal(

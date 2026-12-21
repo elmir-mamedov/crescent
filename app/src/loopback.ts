@@ -1,6 +1,7 @@
 /**
  * Whether a bind address only accepts connections from this machine. Gates
- * AUTH_DISABLED: an open KB is fine on loopback and never on anything wider.
+ * HOST: crescent has no sign-in, so an open KB is fine on loopback and never
+ * on anything wider.
  */
 export function isLoopbackHost(host: string): boolean {
   const h = host.trim().toLowerCase().replace(/^\[(.*)\]$/, "$1");
@@ -18,8 +19,8 @@ export interface RequestOrigin {
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
- * Why a request to a sign-in-off viewer must be refused, or null when it may
- * proceed. With no session to check, the browser itself is the threat: a Host
+ * Why a request must be refused, or null when it may proceed. crescent has no
+ * sign-in, so no session to check, and the browser itself is the threat: a Host
  * that is not loopback means a DNS-rebinding page is reading the KB through a
  * name it controls, and a write whose Origin is another site is a forged form
  * post. Clients that are not browsers (curl, scripts) send neither Origin nor

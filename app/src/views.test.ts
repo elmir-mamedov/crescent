@@ -12,7 +12,6 @@ import {
   labelsHref,
   layout,
   folderLayout,
-  loginLayout,
   spacesLayout,
   updateGateLayout,
   DIAGRAM_MODEL,
@@ -28,7 +27,6 @@ import {
   type LabelsDashboardView,
   type PageView,
   type FolderView,
-  type LoginView,
   type SpacesView,
   type UpdateGateView,
 } from "./views.js";
@@ -1030,7 +1028,6 @@ test("every view with a sidebar holds the first paint for it, and only those", (
     ["folder", folderLayout(folderView())],
     ["edit", editLayout(editView())],
     ["dashboard", dashboardLayout(dashboardView())],
-    ["login", loginLayout({ siteTitle: "KB", next: "/" } as LoginView)],
     ["spaces", spacesLayout(spacesView())],
     ["update gate", updateGateLayout(gateView())],
   ];
@@ -2802,10 +2799,9 @@ test("feedback #26, #27: only crescent's window, swiping with two fingers, gets 
     assert.equal(rig.listeners.size, 0);
     assert.equal(rig.style.overscrollBehaviorX, undefined);
   }
-  for (const html of [layout(pageView()), loginLayout({ siteTitle: "KB", next: "/" } as LoginView)]) {
-    const head = html.slice(0, html.indexOf("</head>"));
-    assert.match(head, /const shell = window\.kbWindow;\s*if \(!shell \|\| !shell\.swipe\) return;/);
-  }
+  const html = layout(pageView());
+  const head = html.slice(0, html.indexOf("</head>"));
+  assert.match(head, /const shell = window\.kbWindow;\s*if \(!shell \|\| !shell\.swipe\) return;/);
   // Nor over a dialog, the feedback dialog's shadow root included.
   assert.match(swipeScript(), /document\.querySelector\("dialog\[open\]"\) \|\| \(over && over\.closest\("dialog, feedback-widget"\)\)/);
 });
@@ -2837,7 +2833,6 @@ test("views: a server started from a terminal offers no Quit", () => {
   for (const html of [
     spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
     layout(pageView()),
-    loginLayout({ siteTitle: "KB", next: "/" } as LoginView),
   ]) {
     assert.doesNotMatch(html, /data-quit-open/);
     assert.doesNotMatch(html, /data-quit-dialog/);
@@ -2976,20 +2971,16 @@ test("views: a launcher-started server's corner offers Quit, behind a confirmati
   }
 });
 
-test("views: every page of a launcher-started server hears that KB25 quit, sign-in included", () => {
+test("views: every page of a launcher-started server hears that KB25 quit", () => {
   for (const html of asDesktop(() => [
     spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
     layout(pageView()),
-    loginLayout({ siteTitle: "KB", next: "/" } as LoginView),
   ])) {
     const head = html.slice(0, html.indexOf("</head>"));
     assert.match(head, /channel\.addEventListener\("message", \(event\) => \{ if \(event\.data === "quit"\) showQuit\(\); \}\)/);
     // Nothing reports tabs open any more: KB25's window decides when it quits.
     assert.doesNotMatch(head, /_presence|navigator\.locks/);
   }
-  // Signing in is still needed to quit.
-  const login = asDesktop(() => loginLayout({ siteTitle: "KB", next: "/" } as LoginView));
-  assert.doesNotMatch(login, /class="quit-button"/);
 });
 
 // --- find on the page (feedback #44) ----------------------------------------
@@ -3797,7 +3788,6 @@ test("views: every page with the corner has the chat, told which page is open", 
     assert.match(html, new RegExp(`<section class="chat-drawer" data-chat data-chat-slug="${slug}" aria-label="Chat" hidden>`));
     assert.match(html, /data-chat-pages \/> Write to KB/);
   }
-  assert.doesNotMatch(loginLayout({ siteTitle: "KB", next: "/" } as LoginView), /data-chat/);
 });
 
 test("views: images and PDFs are attached from the paperclip, which picks only those, or dropped on the drawer", () => {
@@ -4438,10 +4428,7 @@ test("tabs: every view with the corner draws the strip first, hidden until there
   // The editor is not read, so it keeps no place of its own.
   assert.match(editLayout(editView()), /<nav class="tab-strip"[^>]* data-no-scroll-memory /);
   assert.doesNotMatch(layout(pageView()), /data-no-scroll-memory /);
-  for (const name of ["login", "update gate"]) {
-    const html = name === "login" ? loginLayout({ siteTitle: "KB", next: "/" } as LoginView) : updateGateLayout(gateView());
-    assert.doesNotMatch(html, /data-tabs/, name);
-  }
+  assert.doesNotMatch(updateGateLayout(gateView()), /data-tabs/);
 });
 
 test("tabs: only crescent's own window reopens what it had open", () => {
