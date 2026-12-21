@@ -218,6 +218,7 @@ const chat = makeChat({
   // One per KB, so a checkout's server and an installed one never share it.
   workDir: path.join(os.tmpdir(), `kb25-chat-${crypto.createHash("sha256").update(KB_DIR).digest("hex").slice(0, 12)}`),
   pages: async () => flatten(await content.tree("all")),
+  log: logs("chat"),
 });
 
 // --- routes ---------------------------------------------------------------

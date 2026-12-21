@@ -27,6 +27,7 @@ import {
   type McpServerSpec,
   type ModelOption,
 } from "./agent-cli.js";
+import { silentLog, type Log } from "./log.js";
 import {
   isPdf,
   isThreadId,
@@ -148,6 +149,11 @@ export interface ChatDeps {
   workDir: string;
   /** Every page, live and archived, flattened: for the context line and the report. */
   pages: () => Promise<PageNode[]>;
+  /**
+   * Where a turn that fails is logged, with the engine and the kind of
+   * failure: never the prompt, the reply or the engine's own error text.
+   */
+  log?: Log;
   now?: () => Date;
 }
 
@@ -396,6 +402,7 @@ export function makeChat(deps: ChatDeps): Chat {
   const runs = new Map<string, Run>();
   const idleListeners: (() => void)[] = [];
   const now = () => (deps.now ?? (() => new Date()))().toISOString();
+  const log = deps.log ?? silentLog;
 
   // The drawer asks on every page load; installing or signing in reaches it
   // within 30 seconds, or at once through `fresh` (opening it, Retry).
@@ -488,6 +495,7 @@ export function makeChat(deps: ChatDeps): Chat {
     if (!engine) return { ok: false, status: 503, error: "No chat engine is set up." };
     const ready = await engineStatus(engine);
     if (ready.state !== "ok") {
+      log.warn(`a ${engine.id} turn couldn't start: ${notReady(ready)}`);
       return {
         ok: false,
         status: 503,
@@ -507,6 +515,7 @@ export function makeChat(deps: ChatDeps): Chat {
       imageNames = await deps.store.saveImages(id, images.map((image) => ({ ...image, view: usableView(image.view) })));
       documentNames = await deps.store.saveDocuments(id, documents);
     } catch (err) {
+      log.error(`a ${engine.id} turn couldn't start: its attachments weren't saved (${errorKind(err)})`);
       return { ok: false, status: 500, error: `Could not save the attachments: ${errorText(err)}` };
     }
     // Checked again: the status check and the saving above can take a moment.
@@ -591,7 +600,10 @@ export function makeChat(deps: ChatDeps): Chat {
           thread.messages.push(message);
           emit(run, { type: "message", message });
         }
+        const failure = turnFailure(outcome, run.stopped, engine.name);
+        if (failure) log.warn(`a ${engine.id} turn failed: ${failure}`);
       } catch (err) {
+        log.error(`a ${engine.id} turn failed: ${errorKind(err)}`);
         const message: ChatMessage = { role: "error", text: errorText(err), at: now() };
         thread.messages.push(message);
         emit(run, { type: "message", message });
@@ -831,6 +843,42 @@ function finishMessages(
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Why a finished turn failed, for the log, or null when it didn't: from its
+ * exit code and the kind the engine named (`failure`), never from its text.
+ * A turn the person stopped didn't fail.
+ */
+function turnFailure(outcome: Pick<TurnOutcome, "result" | "code">, stopped: boolean, engineName: string): string | null {
+  if (stopped) return null;
+  if (!outcome.result) {
+    return outcome.code === null ? "it was ended before it replied" : `it exited with code ${outcome.code} before it replied`;
+  }
+  return outcome.result.isError ? `${engineName} reported ${outcome.result.failure ?? "an error"}` : null;
+}
+
+/** Why an engine can't take a turn, for the log. A broken one's detail can name a path, so it's left out. */
+function notReady(status: AgentStatus): string {
+  switch (status.state) {
+    case "missing":
+      return "not found";
+    case "signed-out":
+      return "signed out";
+    case "too-old":
+      return `version ${status.version} is older than ${status.minimum}`;
+    case "broken":
+      return "it doesn't run";
+    case "ok":
+      return "ready";
+  }
+}
+
+/** An error's kind without its message, which can name a file: a system error's code, else its name. */
+function errorKind(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (typeof code === "string" && /^E[A-Z]+$/.test(code)) return code;
+  return err instanceof Error ? err.name : "an error";
 }
 
 /**

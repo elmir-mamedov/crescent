@@ -32,9 +32,11 @@ import {
   resolveChanges,
   startChoice,
   turnSteps,
+  type ChatDeps,
   type RunEvent,
 } from "./chat.js";
 import type { PageNode } from "./content.js";
+import type { Log } from "./log.js";
 import { PROSE_STYLE } from "./read-me.js";
 import { threadInstructionsNonce } from "./space-instructions.js";
 import { makeTempKb } from "./test-helpers.js";
@@ -608,7 +610,8 @@ async function withChat(
   status: AgentStatus = OK,
   canShow?: Engine["canShow"],
   extra: Partial<Engine> = {},
-  now = () => new Date("2026-10-17T10:00:00.000Z")
+  now = () => new Date("2026-10-17T10:00:00.000Z"),
+  deps: Partial<ChatDeps> = {}
 ) {
   const kb = await makeTempKb();
   try {
@@ -620,6 +623,7 @@ async function withChat(
       mcp: { command: "/usr/bin/node", args: ["mcp.mjs"], env: { KB_DIR: kb.dir, KB25_COMMIT_VIA: "chat" } },
       pages: async () => PAGES,
       now,
+      ...deps,
     });
     await body({ chat, fake, kbDir: kb.dir });
   } finally {
@@ -1432,6 +1436,60 @@ test("a failed turn shows Claude's error, or the end of its stderr", async () =>
       assert.deepEqual(errors, ["Not logged in · Please run /login", "warming up\nerror: unknown option '--frobnicate'"]);
     }
   );
+});
+
+/** A log that keeps its lines, `WARN a claude turn failed: …`. */
+function keptLog(): { log: Log; lines: string[] } {
+  const lines: string[] = [];
+  const keep = (level: string) => (message: string) => lines.push(`${level} ${message}`);
+  return { log: { info: keep("INFO"), warn: keep("WARN"), error: keep("ERROR") }, lines };
+}
+
+test("feedback #118: a turn that fails is logged with its engine and the kind of failure, never its text", async () => {
+  const { log, lines } = keptLog();
+  await withChat(
+    [
+      { events: [INIT, { type: "result", isError: true, text: "Not logged in · Please run /login", failure: "authentication_error (401)" }] },
+      { events: [], code: 1, stderr: "error: unknown option '--frobnicate'" },
+      { events: [INIT, result("Prompt is too long", true)] },
+      { events: [INIT, result("fine")] },
+      { events: [INIT], hold: true },
+    ],
+    async ({ chat, fake }) => {
+      for (const text of ["one", "two", "three", "four"]) {
+        await chat.send(ID, { text, forcePages: false });
+        await finished(chat, ID);
+      }
+      // Stopped by the person: not a failure.
+      await chat.send(ID, { text: "five", forcePages: false });
+      await untilHeld(fake);
+      const done = finished(chat, ID);
+      chat.stop(ID);
+      await done;
+    },
+    OK,
+    undefined,
+    {},
+    undefined,
+    { log }
+  );
+  assert.deepEqual(lines, [
+    "WARN a claude turn failed: Claude Code reported authentication_error (401)",
+    "WARN a claude turn failed: it exited with code 1 before it replied",
+    "WARN a claude turn failed: Claude Code reported an error",
+  ]);
+
+  const signedOut = keptLog();
+  await withChat(
+    [],
+    async ({ chat }) => assert.equal((await chat.send(ID, { text: "hi", forcePages: false })).ok, false),
+    { state: "signed-out", path: "/bin/claude", version: "2.1.302" },
+    undefined,
+    {},
+    undefined,
+    { log: signedOut.log }
+  );
+  assert.deepEqual(signedOut.lines, ["WARN a claude turn couldn't start: signed out"]);
 });
 
 test("a thread whose Claude session has gone starts a new one under the same id", async () => {
