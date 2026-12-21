@@ -30,6 +30,7 @@ import {
   runToEnd,
   startProcessTurn,
   type AgentEvent,
+  type TurnUsage,
   type AgentStatus,
   type AssistantBlock,
   type Engine,
@@ -286,7 +287,10 @@ export function claudeReader(): (line: string) => AgentEvent[] {
 function wholeEvent(raw: Json): AgentEvent[] {
   switch (raw.type) {
     case "system": {
-      if (raw.subtype === "init") return [{ type: "init", sessionId: String(raw.session_id ?? "") }];
+      if (raw.subtype === "init") {
+        const model = plainWord(raw.model);
+        return [{ type: "init", sessionId: String(raw.session_id ?? ""), ...(model && { model }) }];
+      }
       if (raw.subtype === "api_retry") {
         return [
           {
@@ -325,10 +329,17 @@ function wholeEvent(raw: Json): AgentEvent[] {
     case "result": {
       const isError = raw.is_error === true;
       const text = typeof raw.result === "string" ? raw.result : "";
-      if (!isError) return [{ type: "result", isError, text }];
+      const usage = claudeUsage(raw);
+      if (!isError) return [{ type: "result", isError, text, ...(usage && { usage }) }];
       const failure = claudeFailure(raw);
       return [
-        { type: "result", isError, text: text || `Claude Code reported ${String(raw.subtype ?? "an error")}.`, ...(failure && { failure }) },
+        {
+          type: "result",
+          isError,
+          text: text || `Claude Code reported ${String(raw.subtype ?? "an error")}.`,
+          ...(failure && { failure }),
+          ...(usage && { usage }),
+        },
       ];
     }
     default:
@@ -342,14 +353,46 @@ function wholeEvent(raw: Json): AgentEvent[] {
  * the turn ended (`error_max_turns`).
  */
 function claudeFailure(raw: Json): string | undefined {
-  const word = (value: unknown) => (typeof value === "string" && /^[\w.-]{1,40}$/.test(value) ? value : undefined);
-  const type = word(raw.api_error_type);
+  const type = plainWord(raw.api_error_type);
   const status = typeof raw.api_error_status === "number" ? raw.api_error_status : undefined;
   if (type || status) return [type ?? "API error", status && `(${status})`].filter(Boolean).join(" ");
-  const subtype = word(raw.subtype);
+  const subtype = plainWord(raw.subtype);
   if (subtype && subtype !== "success") return subtype;
-  const reason = word(raw.terminal_reason);
+  const reason = plainWord(raw.terminal_reason);
   return reason && reason !== "completed" ? reason : undefined;
+}
+
+/**
+ * What a turn used: its model calls and cost, and its tokens summed over
+ * every model it used (`modelUsage`, which counts a side call to a smaller
+ * model too), else the main model's (`usage`).
+ */
+function claudeUsage(raw: Json): TurnUsage | undefined {
+  const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined);
+  const usage: TurnUsage = {};
+  const calls = count(raw.num_turns);
+  if (calls !== undefined) usage.modelCalls = calls;
+  const byModel = raw.modelUsage && typeof raw.modelUsage === "object" ? Object.values(raw.modelUsage as Json) : [];
+  const models = byModel.filter((m): m is Json => !!m && typeof m === "object");
+  const main = (raw.usage && typeof raw.usage === "object" ? raw.usage : null) as Json | null;
+  const sum = (field: string) => models.reduce((n, m) => n + (count(m[field]) ?? 0), 0);
+  if (models.length) {
+    usage.cachedTokens = sum("cacheReadInputTokens");
+    usage.inputTokens = sum("inputTokens") + usage.cachedTokens + sum("cacheCreationInputTokens");
+    usage.outputTokens = sum("outputTokens");
+  } else if (main) {
+    usage.cachedTokens = count(main.cache_read_input_tokens) ?? 0;
+    usage.inputTokens = (count(main.input_tokens) ?? 0) + usage.cachedTokens + (count(main.cache_creation_input_tokens) ?? 0);
+    usage.outputTokens = count(main.output_tokens) ?? 0;
+  }
+  const cost = count(raw.total_cost_usd);
+  if (cost !== undefined) usage.costUsd = cost;
+  return Object.keys(usage).length ? usage : undefined;
+}
+
+/** A value fit for the log as it is: a short string of word characters, dots, dashes and brackets (`claude-opus-5-5[1m]`). */
+function plainWord(value: unknown): string | undefined {
+  return typeof value === "string" && /^[\w.\[\]-]{1,60}$/.test(value) ? value : undefined;
 }
 
 function messageContent(raw: Json): Json[] {

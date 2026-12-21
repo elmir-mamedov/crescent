@@ -29,8 +29,8 @@ export type AgentStatus =
 
 /** One thing a turn reported, reduced to what the chat shows or records. */
 export type AgentEvent =
-  /** The session has started (or resumed) under this id. */
-  | { type: "init"; sessionId: string }
+  /** The session has started (or resumed) under this id, on `model` when the engine says which. */
+  | { type: "init"; sessionId: string; model?: string }
   /** A piece of the reply as it arrives; the whole of it follows in `assistant`. */
   | { type: "text"; text: string }
   /** The agent has started to think: about the question, or about what a tool returned. */
@@ -47,11 +47,24 @@ export type AgentEvent =
   /** Something worth showing on the activity line that is not a tool call. */
   | { type: "notice"; text: string }
   /**
-   * The turn's end. A failed one may say what kind of failure it was, in the
-   * engine's own fixed terms (`authentication_error (401)`), for the log,
-   * which never quotes `text`.
+   * The turn's end, with what it used as far as the engine says. A failed one
+   * may say what kind of failure it was, in the engine's own fixed terms
+   * (`authentication_error (401)`), for the log, which never quotes `text`.
    */
-  | { type: "result"; isError: boolean; text: string; failure?: string };
+  | { type: "result"; isError: boolean; text: string; failure?: string; usage?: TurnUsage };
+
+/** What a turn used, for its line in the log: each part only when the engine reports it. */
+export interface TurnUsage {
+  /** How many times the agent called the model, which Claude Code counts as turns. */
+  modelCalls?: number;
+  /** Tokens read, cached ones included. */
+  inputTokens?: number;
+  /** Of those, the ones read from the cache. */
+  cachedTokens?: number;
+  outputTokens?: number;
+  /** In US dollars, as the engine reckons it. */
+  costUsd?: number;
+}
 
 /**
  * A tool call is named the way Claude Code names it — `mcp__kb25__<tool>`,

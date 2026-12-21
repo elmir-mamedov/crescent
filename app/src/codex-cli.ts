@@ -33,6 +33,7 @@ import {
   runToEnd,
   startProcessTurn,
   type AgentEvent,
+  type TurnUsage,
   type AgentStatus,
   type Engine,
   type McpServerSpec,
@@ -232,8 +233,10 @@ export function codexReader(): (line: string) => AgentEvent[] {
         }
         if (item.type === "error" && typeof item.message === "string") return [{ type: "notice", text: item.message }];
         return [];
-      case "turn.completed":
-        return [...reply(), { type: "result", isError: false, text: "" }];
+      case "turn.completed": {
+        const usage = codexUsage(raw.usage);
+        return [...reply(), { type: "result", isError: false, text: "", ...(usage && { usage }) }];
+      }
       case "turn.failed": {
         const error = (raw.error && typeof raw.error === "object" ? raw.error : {}) as Json;
         const text = typeof error.message === "string" ? error.message : "Codex reported an error.";
@@ -248,6 +251,22 @@ export function codexReader(): (line: string) => AgentEvent[] {
         return [];
     }
   };
+}
+
+/** What a turn used, from turn.completed: tokens alone, as Codex reports no cost or count of calls. */
+function codexUsage(value: unknown): TurnUsage | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Json;
+  const count = (field: string) => (typeof raw[field] === "number" && (raw[field] as number) >= 0 ? (raw[field] as number) : undefined);
+  const usage: TurnUsage = {};
+  // As in OpenAI's API, the tokens read include the cached ones.
+  const input = count("input_tokens");
+  const cached = count("cached_input_tokens");
+  const output = count("output_tokens");
+  if (input !== undefined) usage.inputTokens = input;
+  if (cached !== undefined) usage.cachedTokens = cached;
+  if (output !== undefined) usage.outputTokens = output;
+  return Object.keys(usage).length ? usage : undefined;
 }
 
 /** The text blocks of an MCP tool result's content. */

@@ -1477,6 +1477,8 @@ test("feedback #118: a turn that fails is logged with its engine and the kind of
     "WARN a claude turn failed: Claude Code reported authentication_error (401)",
     "WARN a claude turn failed: it exited with code 1 before it replied",
     "WARN a claude turn failed: Claude Code reported an error",
+    "INFO a claude turn ended: the default model, 0 s",
+    "INFO a claude turn was stopped: the default model, 0 s",
   ]);
 
   const signedOut = keptLog();
@@ -1490,6 +1492,44 @@ test("feedback #118: a turn that fails is logged with its engine and the kind of
     { log: signedOut.log }
   );
   assert.deepEqual(signedOut.lines, ["WARN a claude turn couldn't start: signed out"]);
+});
+
+test("a turn that ends logs its model, how long it ran, and what it used, never its text", async () => {
+  const { log, lines } = keptLog();
+  let time = Date.parse("2026-10-17T10:00:00.000Z");
+  await withChat(
+    [
+      {
+        events: [
+          { type: "init", sessionId: ID, model: "claude-opus-5-5" },
+          {
+            type: "result",
+            isError: false,
+            text: "secret reply",
+            usage: { modelCalls: 4, inputTokens: 123_456, cachedTokens: 111_110, outputTokens: 1234, costUsd: 0.2113 },
+          },
+        ],
+      },
+      // An engine that names no model runs the one picked, and says only what it reports.
+      { events: [INIT, { type: "result", isError: false, text: "ok", usage: { inputTokens: 950, outputTokens: 12 } }] },
+    ],
+    async ({ chat }) => {
+      await chat.send(ID, { text: "secret question", forcePages: false });
+      time += 42_000;
+      await finished(chat, ID);
+      await chat.send(ID, { text: "again", forcePages: false, model: "opus" });
+      await finished(chat, ID);
+    },
+    OK,
+    undefined,
+    {},
+    () => new Date(time),
+    { log }
+  );
+  assert.deepEqual(lines, [
+    "INFO a claude turn ended: claude-opus-5-5, 42 s, 4 model calls, 123k tokens in (90% cached), 1.2k out, $0.21",
+    "INFO a claude turn ended: opus, 0 s, 950 tokens in, 12 out",
+  ]);
 });
 
 test("a thread whose Claude session has gone starts a new one under the same id", async () => {
