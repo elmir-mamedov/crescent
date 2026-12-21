@@ -10,7 +10,7 @@ import type { ServerContext } from "./context.js";
 import { errorMessage, pagePath } from "./http.js";
 
 export function registerArchiveRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const { siteTitle, username, content, writes } = ctx;
+  const { siteTitle, content, writes } = ctx;
   const { dashboardSpace, renderPage, renderSystemNotice, spaceChrome } = ctx.render;
 
   /**
@@ -35,7 +35,6 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: ServerContext):
       labelSet,
       archiveTree,
       titles,
-      username: username,
     });
   }
 
@@ -81,7 +80,7 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: ServerContext):
       return reply
         .code(404)
         .type("text/html")
-        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username));
+        .send(notFound(siteTitle, slug.replace(/^\/+/, ""), spaces));
     }
 
     const { mutation, commitError } = written;

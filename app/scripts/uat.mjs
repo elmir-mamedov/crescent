@@ -158,8 +158,8 @@ export PATH=${sh(path.dirname(node))}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:
 export KB25_DESKTOP=1
 # The installed copy's pages, which a checkout's server opens only when told to.
 export KB_DIR=${sh(kbDir)} KB25_DEV_REAL_KB=1
-# As the installed copy runs: on this computer alone, with sign-in off.
-export HOST=localhost PORT=${port} AUTH_DISABLED=1
+# As the installed copy runs: on this computer alone.
+export HOST=localhost PORT=${port}
 
 up() { curl -s -o /dev/null --max-time 1 "$URL/"; }
 

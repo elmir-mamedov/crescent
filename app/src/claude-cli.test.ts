@@ -6,20 +6,23 @@ import path from "node:path";
 import type { AgentEvent } from "./agent-cli.js";
 import {
   claudeCandidates,
+  claudeConfigDir,
   claudeReader,
   claudeEngine,
   findClaude,
+  forgetClaudeSessions,
   mcpConfig,
   modelsArgs,
   MODELS_REQUEST,
   parseAuthStatus,
   parseClaudeModels,
+  projectFolderName,
   readFields,
   startTurn,
   turnArgs,
   turnInput,
 } from "./claude-cli.js";
-import { makeTempKb } from "./test-helpers.js";
+import { makeTempKb, pathExists, trySymlink } from "./test-helpers.js";
 
 const FILES = { mcpConfig: "/kb/.kb25/chat/mcp.json", systemPrompt: "/kb/.kb25/chat/prompt.md" };
 
@@ -258,7 +261,7 @@ test("feedback #57: PDFs go in the same message, after the images and before the
 
 test("stream-json lines become init, text, tool and result events", () => {
   assert.deepEqual(read(INIT), [
-    { type: "init", sessionId: "s-1" },
+    { type: "init", sessionId: "s-1", model: "claude-opus-5-5" },
   ]);
   assert.deepEqual(read(DELTA), [{ type: "text", text: "demo" }]);
   assert.deepEqual(read(TOOL_USE), [
@@ -268,7 +271,32 @@ test("stream-json lines become init, text, tool and result events", () => {
     { type: "tool_result", toolUseId: "toolu_1", isError: false, text: '{"spaces":[]}' },
   ]);
   assert.deepEqual(read(RESULT), [
-    { type: "result", isError: false, text: "demo" },
+    { type: "result", isError: false, text: "demo", usage: { costUsd: 0.0174 } },
+  ]);
+});
+
+test("what a turn used is summed over every model it called, for the log", () => {
+  // As Claude Code 2.1 ends a turn that also made a side call to a smaller model.
+  const result = JSON.stringify({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "done",
+    num_turns: 4,
+    total_cost_usd: 0.2113,
+    usage: { input_tokens: 2, cache_read_input_tokens: 9000, cache_creation_input_tokens: 1000, output_tokens: 300 },
+    modelUsage: {
+      "claude-opus-5-5": { inputTokens: 10, outputTokens: 300, cacheReadInputTokens: 9000, cacheCreationInputTokens: 1000 },
+      "claude-haiku-5-5": { inputTokens: 500, outputTokens: 20, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
+    },
+  });
+  assert.deepEqual(read(result), [
+    {
+      type: "result",
+      isError: false,
+      text: "done",
+      usage: { modelCalls: 4, cachedTokens: 9000, inputTokens: 10510, outputTokens: 320, costUsd: 0.2113 },
+    },
   ]);
 });
 
@@ -367,7 +395,33 @@ test("a retry becomes a notice for the activity line", () => {
 
 test("a failed result with no text says what kind of failure it was", () => {
   const line = JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true, session_id: "s-1" });
-  assert.deepEqual(read(line), [{ type: "result", isError: true, text: "Claude Code reported error_max_turns." }]);
+  assert.deepEqual(read(line), [
+    { type: "result", isError: true, text: "Claude Code reported error_max_turns.", failure: "error_max_turns" },
+  ]);
+});
+
+test("feedback #118: a failed result names its kind from the API's error, for the log", () => {
+  // As Claude Code 2.1 reports a model it can't use: subtype success, the API's error beside it.
+  const line = JSON.stringify({
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    terminal_reason: "api_error",
+    api_error_status: 404,
+    api_error_type: "not_found_error",
+    result: "There's an issue with the selected model (no-such-model).",
+  });
+  assert.deepEqual(read(line), [
+    {
+      type: "result",
+      isError: true,
+      text: "There's an issue with the selected model (no-such-model).",
+      failure: "not_found_error (404)",
+    },
+  ]);
+  // A field that isn't a plain word is left out rather than logged.
+  const odd = JSON.stringify({ type: "result", subtype: "success", is_error: true, terminal_reason: "a sentence, with spaces", result: "x" });
+  assert.deepEqual(read(odd), [{ type: "result", isError: true, text: "x" }]);
 });
 
 test("a turn writes the prompt to stdin and streams the events it prints", async () => {
@@ -454,6 +508,68 @@ test("the engine writes the MCP config and prompt, and runs from its own empty f
     assert.equal(await fs.readFile(value("--append-system-prompt-file"), "utf8"), "Be brief.");
     assert.match(await fs.readFile(value("--mcp-config"), "utf8"), /"KB25_COMMIT_VIA": "chat"/);
     assert.equal(value("--session-id"), "s-1");
+  } finally {
+    await kb.cleanup();
+  }
+});
+
+test("Claude Code's folder is CLAUDE_CONFIG_DIR, else ~/.claude", () => {
+  const cwd = path.resolve("/tmp/kb25-chat-1/claude");
+  assert.equal(claudeConfigDir(cwd, {}, path.resolve("/home/ada")), path.resolve("/home/ada/.claude"));
+  assert.equal(claudeConfigDir(cwd, { CLAUDE_CONFIG_DIR: path.resolve("/cfg") }, "/home/ada"), path.resolve("/cfg"));
+});
+
+test("a working folder's sessions are in a folder named after its path, every other character a dash", () => {
+  assert.equal(
+    projectFolderName("/private/var/folders/d9/6l7q_f6n5/T/kb25-chat-178b077b286c/claude"),
+    "-private-var-folders-d9-6l7q-f6n5-T-kb25-chat-178b077b286c-claude"
+  );
+  assert.equal(projectFolderName("C:\\Users\\Ada Byron\\Temp\\kb25-chat-1\\claude"), "C--Users-Ada-Byron-Temp-kb25-chat-1-claude");
+});
+
+const SESSION = "0b6f3a52-6d3e-4b8e-9a51-2f6c1d9e7a10";
+const OTHER_SESSION = "7734d77e-ddac-4254-8bc6-e214183b936a";
+
+test("feedback #52: a deleted thread's Claude Code log goes, and nothing else, even once its folder is cleared", async () => {
+  const kb = await makeTempKb();
+  try {
+    const dir = path.join(kb.dir, "work");
+    const config = path.join(kb.dir, "claude-config");
+    // The turn's folder is gone, as the system clears temporary files; Claude
+    // Code named the project after its real path (/private/var/… on macOS).
+    const project = path.join(config, "projects", projectFolderName(path.join(await fs.realpath(kb.dir), "work", "claude")));
+    await fs.mkdir(path.join(project, SESSION, "tool-results"), { recursive: true });
+    await fs.mkdir(path.join(project, "memory"));
+    await fs.writeFile(path.join(project, `${SESSION}.jsonl`), "{}\n");
+    await fs.writeFile(path.join(project, SESSION, "tool-results", "page.pdf"), "%PDF-");
+    await fs.writeFile(path.join(project, `${OTHER_SESSION}.jsonl`), "{}\n");
+
+    await claudeEngine.forget?.([SESSION, "../memory"], dir, { CLAUDE_CONFIG_DIR: config });
+    assert.equal(await pathExists(path.join(project, `${SESSION}.jsonl`)), false);
+    assert.equal(await pathExists(path.join(project, SESSION)), false);
+    assert.equal(await pathExists(path.join(project, `${OTHER_SESSION}.jsonl`)), true);
+    assert.equal(await pathExists(path.join(project, "memory")), true);
+
+    // Nothing there to forget is no error.
+    await claudeEngine.forget?.([SESSION], dir, { CLAUDE_CONFIG_DIR: path.join(kb.dir, "nowhere") });
+  } finally {
+    await kb.cleanup();
+  }
+});
+
+test("feedback #52: forgetting a Claude Code session deletes nothing a link points to", async () => {
+  const kb = await makeTempKb();
+  try {
+    const cwd = path.join(kb.dir, "work", "claude");
+    const projects = path.join(kb.dir, "claude-config", "projects");
+    const elsewhere = path.join(kb.dir, "elsewhere");
+    await fs.mkdir(elsewhere, { recursive: true });
+    await fs.mkdir(projects, { recursive: true });
+    await fs.writeFile(path.join(elsewhere, `${SESSION}.jsonl`), "keep");
+    // The project folder is a link to another folder holding a log by that name.
+    if (!(await trySymlink(elsewhere, path.join(projects, projectFolderName(cwd)), "dir"))) return;
+    await forgetClaudeSessions([SESSION], cwd, path.join(kb.dir, "claude-config"));
+    assert.equal(await fs.readFile(path.join(elsewhere, `${SESSION}.jsonl`), "utf8"), "keep");
   } finally {
     await kb.cleanup();
   }

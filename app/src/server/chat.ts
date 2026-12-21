@@ -135,12 +135,13 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: ServerContex
    * can't send anything anywhere by being shown.
    */
   async function chatViews(id: string, messages: ChatMessage[]): Promise<ChatMessageView[]> {
-    const [titles, ids, pages] = await Promise.all([
+    const [titles, ids, archived, pages] = await Promise.all([
       content.titleIndex(),
       content.idIndex(),
+      content.archivedIndex(),
       content.tree("all").then(flatten),
     ]);
-    const md = createRenderer((s) => titles.get(s), "", (id) => ids.get(id));
+    const md = createRenderer((s) => titles.get(s), "", (id) => ids.get(id), (s) => archived.has(s));
     return messages.map((message) =>
       messageView(message, {
         render: (text) => md.render(text),
@@ -261,6 +262,11 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: ServerContex
 
   app.post("/_chat/threads/:id/stop", async (req, reply) => {
     return reply.send({ ok: chat.stop(chatThreadId(req)) });
+  });
+
+  // Every chat but those still answering, from Delete all in Earlier chats.
+  app.post("/_chat/threads/delete-all", async (_req, reply) => {
+    return reply.send({ ok: true, deleted: await chat.removeAll() });
   });
 
   app.post("/_chat/threads/:id/delete", async (req, reply) => {

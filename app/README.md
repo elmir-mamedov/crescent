@@ -6,7 +6,6 @@ TypeScript + Fastify. No build step — TypeScript runs directly via `tsx`.
 ## Run
 
 ```bash
-cp ../.env.example ../.env   # fill in the AUTH_* trio; the server exits without it
 cd app
 npm install
 npm run dev      # http://localhost:4000, auto-reloads on file changes
@@ -44,14 +43,15 @@ removes the app and gives the connector back to the installed copy. Keep the
 installed crescent: it is how a checkout knows which KB to refuse, and the
 fallback when `main` breaks. `scripts/uat.mjs` says more.
 
-It binds to `localhost` only, so nothing outside this machine can reach it.
-Keep it that way. Sign-in is one static username/password: repeated wrong
-answers cost that caller a cooldown, which slows guessing without making the
-form safe to publish, and a wider bind puts it on the network in cleartext
-unless something in front of it terminates TLS. To share a knowledge base with
-the team, give each person their own copy and let the
-`kb/` space repos sync through their own git remotes (`KB_SYNC=1`) rather than
-pointing everyone at one exposed process.
+It binds to `localhost` only, so nothing outside this machine can reach it,
+and it refuses to start on a wider `HOST`. There is no sign-in: whatever
+reaches the server can read and change every page and run the chat. Pages
+from elsewhere in the browser get nowhere either, since it answers only to a
+loopback `Host` and refuses a change sent from another site, another port on
+`localhost` included. To share a knowledge base with the team, give each
+person their own copy and let the `kb/` space repos sync through their own git
+remotes (`KB_SYNC=1`). To open your own from another computer, tunnel to it
+(`ssh -L 4000:localhost:4000 <this computer>`).
 
 ## Configuration (env vars)
 
@@ -60,12 +60,8 @@ pointing everyone at one exposed process.
 | `KB_DIR`     | `../kb`        | Path to the content folder; in a checkout, `../kb` is the sample KB. The MCP server also reads it from `~/.config/kb25/.env`. |
 | `KB25_DEV_REAL_KB` | off     | Let a checkout's server open the KB an installed crescent uses. Every edit made there is a real commit. |
 | `PORT`       | `4000`         | Port to listen on.                       |
-| `HOST`       | `localhost`    | Bind address. Leave it — a wider bind exposes the login form (see Run). |
+| `HOST`       | `localhost`    | Bind address: loopback only (`localhost`, `127.0.0.1`, `::1`). The server refuses anything wider (see Run). |
 | `SITE_TITLE` | `Knowledge Base` | Name shown in the sidebar/title.       |
-| `AUTH_USERNAME` | required   | Username for browser sign-in.            |
-| `AUTH_PASSWORD` | required   | Password for browser sign-in.            |
-| `AUTH_SESSION_SECRET` | required | Secret used to sign session cookies. |
-| `TRUST_PROXY` | off          | Believe `x-forwarded-*`. Only behind a real reverse proxy. |
 | `KB25_UPDATE_CHECK` | on    | Installed copies check GitHub for a newer release (at most every 6 hours) and offer an Update button. `0` turns that off. |
 | `KB25_RELEASES_URL` | the GitHub releases | Where that check and the update look. For testing updates against a local copy. |
 | `KB25_FEEDBACK_RELAY` | the feedback relay | Where the feedback dialog's reports go: a relay built from [`@elmir-mamedov/feedback`](https://github.com/elmir-mamedov/feedback). For testing against `wrangler dev` (`http://localhost:8787`). |
@@ -77,17 +73,13 @@ pointing everyone at one exposed process.
 KB_DIR=/path/to/kb PORT=8080 SITE_TITLE="Team Wiki" npm start
 ```
 
-The session cookie is `HttpOnly` and `SameSite=Lax`, and picks up `Secure` when
-the request arrives over HTTPS. Behind a proxy that terminates TLS, set
-`TRUST_PROXY=1` so `x-forwarded-proto` and `x-forwarded-for` are believed — the
-viewer reads the first to know it is on HTTPS and the second to tell callers
-apart for the sign-in cooldown. Leave it off otherwise: unproxied, a caller
-writes those headers itself.
+None is required. They can also go in a `.env` in the repository root or in
+`app/` (`../.env.example` lists them), and a real environment variable wins
+over both.
 
 ## What it does
 
 - Walks `kb/` and builds the sidebar tree (folder + `index.md` = a section).
-- Requires sign-in before viewing or editing pages.
 - Renders each `.md` page: frontmatter title + tags, markdown body, `[[wiki-links]]`,
   code highlighting.
 - Gives every heading an anchor, a hover `#` that copies `space/page#anchor`, and an
@@ -190,17 +182,26 @@ npm run mcp
 
 Read tools:
 
-- `kb_list_spaces` — returns the spaces (top-level containers). Supports `filter`.
+- `kb_list_spaces` — returns the spaces (top-level containers).
 - `kb_get_space_instructions` — reads a space's standing instructions and its
   write token.
-- `kb_list_pages` — returns the navigation tree. Supports `filter`:
-  `live`, `archived`, or `all`, and `space`.
+- `kb_list_pages` — returns the navigation tree. Supports `space`.
 - `kb_get_page` — reads one page by slug. Supports `format`: `parsed` or `raw`.
-  The parsed form lists the page's `sections` with the anchor each heading links by.
+  The parsed form lists the page's `sections` with the anchor each heading links by,
+  and as `archivedLinks` the links on it that lead into the archive.
 - `kb_list_notes` — returns the inline notes left on pages. Supports `slug`,
-  `space`, `kind`, `filter` and `limit`.
+  `space`, `kind` and `limit`.
 - `kb_search` — searches titles, slugs, tags, summaries, and Markdown body text.
   A body hit also reports the `section` it fell under.
+
+These see live pages only: `kb_get_page` refuses a page in the archive (an
+archived page, or one an archived page, folder or space holds). The archive has
+tools of its own, for work that is about it, which read_me's `archive` module
+says how to use:
+
+- `kb_list_archive` — lists the pages in the archive. Supports `space`.
+- `kb_search_archive` — searches them as `kb_search` searches the live ones.
+- `kb_get_archived_page` — reads one, as `kb_get_page` reads a live one.
 
 Write tools (auto-commit to Git):
 
@@ -237,7 +238,7 @@ Prompts (commands the person runs; the model cannot call them):
 
 Resources:
 
-- `kb://page/{+slug}` — read raw Markdown for a page as `text/markdown`.
+- `kb://page/{+slug}` — read raw Markdown for a live page as `text/markdown`.
 
 Example Claude / Claude Desktop config:
 

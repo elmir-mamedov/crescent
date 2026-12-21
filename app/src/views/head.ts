@@ -49,7 +49,7 @@ const FAVICON_TAGS = `<link rel="icon" href="/favicon.ico" sizes="any" />
  * ordinary browser tab; KB25's own window quits by being closed, and hides it.
  * The tab that quits tells the others over a BroadcastChannel, so each shows
  * that KB25 has quit instead of failing on its next click. Runs in <head> on
- * every page, the sign-in page included, to hear that.
+ * every page, to hear that.
  */
 const QUIT_SCRIPT = `
 (() => {
@@ -113,7 +113,9 @@ const QUIT_SCRIPT = `
  * (`kb:theme`), falling back to dark, KB25's default whatever the OS uses, and
  * sets `data-theme` on <html>. A single delegated click handler flips + persists the
  * theme for any `[data-theme-toggle]` button on the page, and re-renders Mermaid
- * diagrams (if present) so they re-color live.
+ * diagrams (if present) so they re-color live. A page Back or Forward puts back
+ * from the back/forward cache wears the saved theme too, not the one it was
+ * left in (feedback #129).
  */
 const THEME_SCRIPT = `
 (() => {
@@ -137,6 +139,11 @@ const THEME_SCRIPT = `
     const next = root.dataset.theme === "dark" ? "light" : "dark";
     try { localStorage.setItem(KEY, next); } catch (e) {}
     apply(next);
+  });
+  // Put back from the back/forward cache, a page wears the theme it was
+  // left in, though it may have been switched since on another page.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && root.dataset.theme !== effective()) apply(effective());
   });
 })();
 `;

@@ -32,9 +32,11 @@ import {
   resolveChanges,
   startChoice,
   turnSteps,
+  type ChatDeps,
   type RunEvent,
 } from "./chat.js";
 import type { PageNode } from "./content.js";
+import type { Log } from "./log.js";
 import { PROSE_STYLE } from "./read-me.js";
 import { threadInstructionsNonce } from "./space-instructions.js";
 import { makeTempKb } from "./test-helpers.js";
@@ -608,7 +610,8 @@ async function withChat(
   status: AgentStatus = OK,
   canShow?: Engine["canShow"],
   extra: Partial<Engine> = {},
-  now = () => new Date("2026-10-17T10:00:00.000Z")
+  now = () => new Date("2026-10-17T10:00:00.000Z"),
+  deps: Partial<ChatDeps> = {}
 ) {
   const kb = await makeTempKb();
   try {
@@ -620,6 +623,7 @@ async function withChat(
       mcp: { command: "/usr/bin/node", args: ["mcp.mjs"], env: { KB_DIR: kb.dir, KB25_COMMIT_VIA: "chat" } },
       pages: async () => PAGES,
       now,
+      ...deps,
     });
     await body({ chat, fake, kbDir: kb.dir });
   } finally {
@@ -923,6 +927,106 @@ test("attached images are kept with the thread, named to the agent by path, and 
     assert.equal(await chat.remove(ID), true);
     await assert.rejects(fs.access(folder));
   });
+});
+
+test("feedback #52: deleting a chat has its engine forget its sessions, and still deletes it when that fails", async () => {
+  // A session of the engine's own naming, as Codex's are.
+  const session = "5e551011-0000-7000-8000-000000000000";
+  const forgotten: { ids: readonly string[]; dir: string }[] = [];
+  const forget: Engine["forget"] = async (ids, dir) => {
+    forgotten.push({ ids, dir });
+  };
+  await withChat(
+    [{ events: [{ type: "init", sessionId: session }, result("")] }],
+    async ({ chat, kbDir }) => {
+      await chat.send(ID, { text: "hi", forcePages: false });
+      await finished(chat, ID);
+      assert.equal(await chat.remove(ID), true);
+      assert.deepEqual(forgotten, [{ ids: [session, ID], dir: path.join(kbDir, "work") }]);
+      assert.equal(await chat.remove(ID), false);
+      assert.equal(forgotten.length, 1);
+    },
+    OK,
+    undefined,
+    { forget }
+  );
+
+  const failing: Engine["forget"] = async () => {
+    throw new Error("EACCES");
+  };
+  await withChat(
+    [{ events: [INIT, result("")] }],
+    async ({ chat }) => {
+      await chat.send(ID, { text: "hi", forcePages: false });
+      await finished(chat, ID);
+      assert.equal(await chat.remove(ID), true);
+      assert.equal(await chat.thread(ID), null);
+    },
+    OK,
+    undefined,
+    { forget: failing }
+  );
+});
+
+test("delete all deletes every chat but one still answering, each with its sessions", async () => {
+  const done = "9d1c2b3a-0000-4000-8000-000000000001";
+  const forgotten: (readonly string[])[] = [];
+  await withChat(
+    [{ events: [{ type: "init", sessionId: done }, result("")] }, { events: [INIT], hold: true }],
+    async ({ chat, fake }) => {
+      await chat.send(done, { text: "first", forcePages: false });
+      await finished(chat, done);
+      await chat.send(ID, { text: "second", forcePages: false });
+      await untilHeld(fake);
+
+      assert.equal(await chat.removeAll(), 1);
+      assert.equal(await chat.thread(done), null);
+      assert.notEqual(await chat.thread(ID), null);
+      assert.deepEqual(forgotten, [[done]]);
+
+      const over = finished(chat, ID);
+      fake.releases[0]();
+      await over;
+      assert.equal(await chat.removeAll(), 1);
+      assert.deepEqual(await chat.list(), []);
+    },
+    OK,
+    undefined,
+    {
+      forget: async (ids) => {
+        forgotten.push(ids);
+      },
+    }
+  );
+});
+
+test("POST /_chat/threads/delete-all deletes them and says how many went", async () => {
+  const { default: Fastify } = await import("fastify");
+  const { Content } = await import("./content.js");
+  const { registerChatRoutes } = await import("./server/chat.js");
+  const kb = await makeTempKb();
+  const app = Fastify();
+  try {
+    let calls = 0;
+    const chat = {
+      removeAll: async () => {
+        calls += 1;
+        return 3;
+      },
+    };
+    await registerChatRoutes(
+      app,
+      { content: new Content(kb.dir) } as unknown as Parameters<typeof registerChatRoutes>[1],
+      chat as unknown as Parameters<typeof registerChatRoutes>[2]
+    );
+    const res = await app.inject({ method: "POST", url: "/_chat/threads/delete-all" });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.json(), { ok: true, deleted: 3 });
+    assert.equal(calls, 1);
+  } finally {
+    await app.close();
+    await kb.cleanup();
+  }
 });
 
 test("a message can be images alone, titled by their names", async () => {
@@ -1332,6 +1436,104 @@ test("a failed turn shows Claude's error, or the end of its stderr", async () =>
       assert.deepEqual(errors, ["Not logged in · Please run /login", "warming up\nerror: unknown option '--frobnicate'"]);
     }
   );
+});
+
+/** A log that keeps its lines, `WARN a claude turn failed: …`. */
+function keptLog(): { log: Log; lines: string[] } {
+  const lines: string[] = [];
+  const keep = (level: string) => (message: string) => lines.push(`${level} ${message}`);
+  return { log: { info: keep("INFO"), warn: keep("WARN"), error: keep("ERROR") }, lines };
+}
+
+test("feedback #118: a turn that fails is logged with its engine and the kind of failure, never its text, and counted", async () => {
+  const { log, lines } = keptLog();
+  let counted = 0;
+  const turnFailed = () => counted++;
+  await withChat(
+    [
+      { events: [INIT, { type: "result", isError: true, text: "Not logged in · Please run /login", failure: "authentication_error (401)" }] },
+      { events: [], code: 1, stderr: "error: unknown option '--frobnicate'" },
+      { events: [INIT, result("Prompt is too long", true)] },
+      { events: [INIT, result("fine")] },
+      { events: [INIT], hold: true },
+    ],
+    async ({ chat, fake }) => {
+      for (const text of ["one", "two", "three", "four"]) {
+        await chat.send(ID, { text, forcePages: false });
+        await finished(chat, ID);
+      }
+      // Stopped by the person: not a failure.
+      await chat.send(ID, { text: "five", forcePages: false });
+      await untilHeld(fake);
+      const done = finished(chat, ID);
+      chat.stop(ID);
+      await done;
+    },
+    OK,
+    undefined,
+    {},
+    undefined,
+    { log, turnFailed }
+  );
+  assert.equal(counted, 3);
+  assert.deepEqual(lines, [
+    "WARN a claude turn failed: Claude Code reported authentication_error (401)",
+    "WARN a claude turn failed: it exited with code 1 before it replied",
+    "WARN a claude turn failed: Claude Code reported an error",
+    "INFO a claude turn ended: the default model, 0 s",
+    "INFO a claude turn was stopped: the default model, 0 s",
+  ]);
+
+  const signedOut = keptLog();
+  await withChat(
+    [],
+    async ({ chat }) => assert.equal((await chat.send(ID, { text: "hi", forcePages: false })).ok, false),
+    { state: "signed-out", path: "/bin/claude", version: "2.1.302" },
+    undefined,
+    {},
+    undefined,
+    { log: signedOut.log, turnFailed }
+  );
+  assert.deepEqual(signedOut.lines, ["WARN a claude turn couldn't start: signed out"]);
+  assert.equal(counted, 4);
+});
+
+test("a turn that ends logs its model, how long it ran, and what it used, never its text", async () => {
+  const { log, lines } = keptLog();
+  let time = Date.parse("2026-10-17T10:00:00.000Z");
+  await withChat(
+    [
+      {
+        events: [
+          { type: "init", sessionId: ID, model: "claude-opus-5-5" },
+          {
+            type: "result",
+            isError: false,
+            text: "secret reply",
+            usage: { modelCalls: 4, inputTokens: 123_456, cachedTokens: 111_110, outputTokens: 1234, costUsd: 0.2113 },
+          },
+        ],
+      },
+      // An engine that names no model runs the one picked, and says only what it reports.
+      { events: [INIT, { type: "result", isError: false, text: "ok", usage: { inputTokens: 950, outputTokens: 12 } }] },
+    ],
+    async ({ chat }) => {
+      await chat.send(ID, { text: "secret question", forcePages: false });
+      time += 42_000;
+      await finished(chat, ID);
+      await chat.send(ID, { text: "again", forcePages: false, model: "opus" });
+      await finished(chat, ID);
+    },
+    OK,
+    undefined,
+    {},
+    () => new Date(time),
+    { log }
+  );
+  assert.deepEqual(lines, [
+    "INFO a claude turn ended: claude-opus-5-5, 42 s, 4 model calls, 123k tokens in (90% cached), 1.2k out, $0.21",
+    "INFO a claude turn ended: opus, 0 s, 950 tokens in, 12 out",
+  ]);
 });
 
 test("a thread whose Claude session has gone starts a new one under the same id", async () => {

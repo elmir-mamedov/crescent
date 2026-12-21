@@ -473,8 +473,6 @@ body.dragging-page .space-current{
 /* A diagram drawn light for print (MERMAID_SCRIPT), shown only there. */
 .mermaid-print{display:none}
 .confirm-actions{display:flex; gap:8px; align-items:center; margin-top:16px}
-.session-actions{display:inline-flex; align-items:center; gap:8px; margin:0}
-.session-user{color:var(--muted); font-size:13px}
 .session-corner{position:fixed; top:12px; right:16px; z-index:50;
   display:flex; align-items:center; gap:8px}
 /* The corner's two icon buttons share one box; only the theme toggle swaps its
@@ -947,6 +945,9 @@ html.has-find.has-tabs .toc{padding-top:58px}
 /* Where a widget stood that tried to open another page (WIDGETS_SCRIPT). */
 .prose .widget-left{margin:0; padding:10px 12px; border:1px dashed var(--line); border-radius:6px; color:var(--muted); font-size:14px}
 .wikilink{border-bottom:1px dotted var(--accent)}
+/* A link into the archive, and the "(archived)" after it (markArchivedLinks in
+   markdown.ts), drawn here so that it stays out of the text a note quotes. */
+.prose .archived-mark::after{content:"(archived)"; margin-left:.3em; color:var(--muted); font-size:.85em}
 /* Inline notes.
    Only annotated blocks become positioning contexts, so an unannotated page
    lays out exactly as it did before this feature existed. The pin sits in the
@@ -1114,26 +1115,6 @@ html.has-find.has-tabs .toc{padding-top:58px}
 .notice.success{border-color:var(--success-border); background:var(--success-bg); color:var(--success-fg)}
 .notice.warning,.notice.archived{border-color:var(--warning-border); background:var(--warning-bg); color:var(--warning-fg)}
 .path-label{color:var(--muted); font-size:12px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.login-page{
-  min-height:100vh; align-items:center; justify-content:center; padding:24px;
-  background:var(--sidebar);
-}
-.login-panel{
-  width:100%; max-width:360px; border:1px solid var(--line); border-radius:8px;
-  background:var(--surface); padding:24px;
-}
-.login-panel h1{font-size:24px; line-height:1.2; margin:0 0 4px}
-.login-subtitle{color:var(--muted); margin:0 0 20px}
-.login-form{display:grid; gap:8px}
-.login-form label{font-size:13px; font-weight:700}
-.login-form input{
-  width:100%; border:1px solid var(--line); border-radius:6px; padding:8px 10px;
-  color:var(--fg); background:var(--surface);
-  font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-}
-.login-form input:focus{outline:2px solid var(--focus-ring-soft); border-color:var(--focus-ring)}
-.login-form button{margin-top:8px}
-.login-panel .notice{max-width:none; margin-bottom:16px}
 /* The update gate (updateGateLayout). */
 .gate-page{
   min-height:100vh; align-items:center; justify-content:center; padding:24px;
@@ -1901,6 +1882,14 @@ body.chat-open .tab-strip{right:400px}
 .chat-history-row .chat-icon-button:hover{background:var(--error-bg); color:var(--error-fg)}
 @media (hover:none){.chat-history-row .chat-icon-button{opacity:1}}
 .chat-history .chat-empty{padding:40px 16px}
+.chat-history-foot{display:grid; justify-items:center; gap:10px; margin-top:8px; padding:12px 8px 4px; border-top:1px solid var(--line)}
+.chat-history-delete-all{
+  padding:6px 10px; border:0; border-radius:8px; background:transparent; color:var(--muted);
+  font:inherit; font-size:12.5px; cursor:pointer; transition:background-color .15s, color .15s;
+}
+.chat-history-delete-all:hover{background:var(--error-bg); color:var(--error-fg)}
+.chat-history-confirm{margin:0; color:var(--fg-secondary); font-size:13px; line-height:1.5; text-align:center}
+.chat-history-confirm-actions{display:flex; gap:8px}
 .chat-setup{display:grid; gap:12px; align-content:start; justify-items:start; padding:18px; color:var(--fg-secondary); font-size:14px; line-height:1.6}
 .chat-setup p{margin:0}
 .chat-setup code{padding:1px 5px; border-radius:4px; background:var(--code-bg); font-size:13px; overflow-wrap:anywhere}

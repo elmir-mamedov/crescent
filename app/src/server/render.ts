@@ -39,7 +39,7 @@ function findNode(nodes: PageNode[], slug: string): PageNode | null {
   return null;
 }
 
-export function makeRender({ siteTitle, username, content, git, seen, pageCounter }: Site) {
+export function makeRender({ siteTitle, content, git, seen, pageCounter }: Site) {
   /**
    * The space a key names, or null. Membership in the space list doubles as the
    * traversal guard: spaceKeyOf("../etc") yields "..", which is not a space.
@@ -108,17 +108,18 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     slug: string,
     options: { notice?: ViewNotice; visit?: boolean } = {}
   ): Promise<{ status: number; html: string }> {
-    const [spaces, titles, ids, page] = await Promise.all([
+    const [spaces, titles, ids, archived, page] = await Promise.all([
       content.spaces(),
       content.titleIndex(),
       content.idIndex(),
+      content.archivedIndex(),
       content.load(slug),
     ]);
 
     if (!page) {
       return {
         status: 404,
-        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username),
+        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces),
       };
     }
 
@@ -148,14 +149,19 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
         archivedAt: page.data.archivedAt,
         underArchived,
         notice: options.notice,
-        username: username,
       });
       return { status: 200, html };
     }
 
     // A folder lists pages rather than being one, so only a page counts as opened.
     pageCounter.count("opened", page.slug);
-    const md = createRenderer((s) => titles.get(s), page.slug, (id) => ids.get(id));
+    // A link into the archive says so, unless this page is in it too.
+    const md = createRenderer(
+      (s) => titles.get(s),
+      page.slug,
+      (id) => ids.get(id),
+      archived.has(page.slug) ? undefined : (s) => archived.has(s)
+    );
     // The renderer parks the page's headings on `env` as it goes, so the rail and
     // the HTML it indexes come out of one pass and cannot disagree.
     const env: Record<string, unknown> = {};
@@ -197,7 +203,6 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       archivedAt: page.data.archivedAt,
       underArchived,
       notice: options.notice,
-      username: username,
       visit: options.visit === true && page.slug !== spaceKey && Boolean(page.data.id),
     });
     return { status: 200, html };
@@ -216,7 +221,6 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       contentHtml: `<p>${escapeHtml(notice.text)}</p>`,
       canEdit: false,
       notice,
-      username: username,
     });
   }
 
@@ -233,7 +237,7 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     if (!page) {
       return {
         status: 404,
-        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces, username),
+        html: notFound(siteTitle, slug.replace(/^\/+/, ""), spaces),
       };
     }
 
@@ -266,7 +270,6 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
       raw: isInstructions ? splitFrontmatter(raw).body : raw,
       error: options.error,
       notice: options.notice,
-      username: username,
       instructions: isInstructions ? { cap: CHAR_CAP, spaceTitle } : undefined,
     });
     return { status: options.error ? 400 : 200, html };
@@ -290,7 +293,7 @@ export function makeRender({ siteTitle, username, content, git, seen, pageCounte
     const space = await findSpace(spaceKey);
     if (!space) {
       const spaces = await content.spaces();
-      reply.code(404).type("text/html").send(notFound(siteTitle, spaceKey, spaces, username));
+      reply.code(404).type("text/html").send(notFound(siteTitle, spaceKey, spaces));
       return null;
     }
     return space;

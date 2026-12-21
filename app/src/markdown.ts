@@ -148,6 +148,54 @@ function pageHref(slug: string, fragment = ""): string {
   return "/" + path + fragmentHref(fragment);
 }
 
+/**
+ * The page a link inside crescent leads to, read off its href: `/space/page#part`
+ * gives `space/page`. Null for a link elsewhere, a file in `_assets/` or one of
+ * crescent's own routes (`/_search`).
+ */
+function hrefPageSlug(href: string): string | null {
+  if (!href.startsWith("/") || href.startsWith("//")) return null;
+  const path = href.replace(/[?#].*$/, "").replace(/^\/+|\/+$/g, "");
+  if (!path || path.startsWith("_") || path.includes("/_")) return null;
+  try {
+    return path.split("/").map(decodeURIComponent).join("/");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mark the links that lead into the archive, so that a reader knows where one
+ * goes before following it: the link gets `archived-link`, and its close a
+ * flag the renderer draws `(archived)` after. Wiki-links and Markdown links
+ * alike, since both have their href by now. The pages found are parked on
+ * `env` as `kb25ArchivedLinks`, which is how the MCP server tells an agent the
+ * same thing.
+ */
+function markArchivedLinks(isArchived: (slug: string) => boolean) {
+  return (state: StateCore) => {
+    const found: string[] = [];
+    for (const block of state.tokens) {
+      if (block.type !== "inline" || !block.children) continue;
+      // Links do not nest, so the next close after an open is its own.
+      let marking = false;
+      for (const token of block.children) {
+        if (token.type === "link_open") {
+          const slug = hrefPageSlug(token.attrGet("href") ?? "");
+          marking = slug !== null && isArchived(slug);
+          if (!marking) continue;
+          token.attrJoin("class", "archived-link");
+          if (!found.includes(slug!)) found.push(slug!);
+        } else if (token.type === "link_close" && marking) {
+          token.meta = { ...(token.meta ?? {}), archivedLink: true };
+          marking = false;
+        }
+      }
+    }
+    if (found.length && state.env) (state.env as Record<string, unknown>).kb25ArchivedLinks = found;
+  };
+}
+
 /** A trailing `=WxH` size spec inside an image's parens: `=600x`, `=600x400`, `=x400`. */
 const IMAGE_SIZE_RE = /^=(\d*)x(\d*)/;
 
@@ -1500,11 +1548,15 @@ let quoteRenderer: MarkdownIt | undefined;
  * @param resolveIdSlug maps a stable page id to its current slug, so an
  *                     `[[id:<id>]]` link resolves to the page's live location
  *                     even after it has been moved or renamed.
+ * @param isArchived   whether a slug is in the archive, so a link to it is
+ *                     marked as one (`markArchivedLinks`). Left out, nothing
+ *                     is marked.
  */
 export function createRenderer(
   resolveTitle: (slug: string) => string | undefined,
   currentSlug = "",
-  resolveIdSlug: (id: string) => string | undefined = () => undefined
+  resolveIdSlug: (id: string) => string | undefined = () => undefined,
+  isArchived?: (slug: string) => boolean
 ): MarkdownIt {
   const md = new MarkdownIt({
     html: false, // don't allow raw HTML from content for safety
@@ -1750,6 +1802,21 @@ export function createRenderer(
     state.pos = end + 2;
     return true;
   });
+
+  // The `(archived)` after a link into the archive is drawn by CSS from an
+  // empty element, like a heading's `#`: a text node would join the block's
+  // textContent, which is what a reader sweeps up to leave a note on it, and
+  // the note's quote would then name text the page does not have.
+  if (isArchived) {
+    md.core.ruler.push("kb25_archived_links", markArchivedLinks(isArchived));
+    const linkClose =
+      md.renderer.rules.link_close ??
+      ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+    md.renderer.rules.link_close = (tokens, idx, options, env, self) => {
+      const close = linkClose(tokens, idx, options, env, self);
+      return tokens[idx].meta?.archivedLink ? `${close}<span class="archived-mark"></span>` : close;
+    };
+  }
 
   // Last, so it judges an image by the address written in the page, before any
   // rule above rewrites it or turns it into a widget.

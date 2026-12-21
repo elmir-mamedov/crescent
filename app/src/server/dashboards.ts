@@ -14,7 +14,7 @@ import type { ServerContext } from "./context.js";
 import { queryString } from "./http.js";
 
 export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext): void {
-  const { siteTitle, username, content, visits } = ctx;
+  const { siteTitle, content, visits } = ctx;
   const { dashboardSpace, spaceChrome } = ctx.render;
 
   /**
@@ -48,7 +48,6 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext
       groups: groupNotesByPage(notes),
       summary: summarizeNotes(notes),
       now: Date.now(),
-      username: username,
     });
   }
 
@@ -107,7 +106,6 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext
           valueLabel: `${visitedCount === 1 ? "page" : "pages"} visited in 30 days`,
         },
       ],
-      username: username,
     });
   }
 
@@ -140,7 +138,6 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: ServerContext
       titles,
       spaceTitle: space.title,
       rows,
-      username: username,
     });
   }
 

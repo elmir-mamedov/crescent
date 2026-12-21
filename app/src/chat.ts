@@ -22,11 +22,13 @@ import {
   isModelName,
   type AgentEvent,
   type AgentStatus,
+  type TurnUsage,
   type Engine,
   type EngineId,
   type McpServerSpec,
   type ModelOption,
 } from "./agent-cli.js";
+import { silentLog, type Log } from "./log.js";
 import {
   isPdf,
   isThreadId,
@@ -148,6 +150,13 @@ export interface ChatDeps {
   workDir: string;
   /** Every page, live and archived, flattened: for the context line and the report. */
   pages: () => Promise<PageNode[]>;
+  /**
+   * Where each turn is logged: the engine, and what the turn used or why it
+   * failed. Never the prompt, the reply or the engine's own error text.
+   */
+  log?: Log;
+  /** Called for each turn that fails, which counts toward the usage statistics (telemetry.ts). */
+  turnFailed?: () => void;
   now?: () => Date;
 }
 
@@ -174,8 +183,13 @@ export interface Chat {
   subscribe(id: string, listener: (event: RunEvent) => void): (() => void) | null;
   /** False when nothing was running. */
   stop(id: string): boolean;
-  /** Delete a thread that is not running, and the images attached to it. */
+  /**
+   * Delete a thread that is not running, the images attached to it, and the
+   * engine's own log of its conversation.
+   */
   remove(id: string): Promise<boolean>;
+  /** Delete every thread that is not running, as `remove` does. How many went. */
+  removeAll(): Promise<number>;
   /** Where an image attached to one of a thread's messages is, or null. */
   imageFile(id: string, name: string): Promise<string | null>;
   /** Where a PDF attached to one of a thread's messages is, or null. */
@@ -391,6 +405,12 @@ export function makeChat(deps: ChatDeps): Chat {
   const runs = new Map<string, Run>();
   const idleListeners: (() => void)[] = [];
   const now = () => (deps.now ?? (() => new Date()))().toISOString();
+  const log = deps.log ?? silentLog;
+  /** A turn that failed: logged, and counted. */
+  const failed = (level: "warn" | "error", line: string) => {
+    log[level](line);
+    deps.turnFailed?.();
+  };
 
   // The drawer asks on every page load; installing or signing in reaches it
   // within 30 seconds, or at once through `fresh` (opening it, Retry).
@@ -483,6 +503,7 @@ export function makeChat(deps: ChatDeps): Chat {
     if (!engine) return { ok: false, status: 503, error: "No chat engine is set up." };
     const ready = await engineStatus(engine);
     if (ready.state !== "ok") {
+      failed("warn", `a ${engine.id} turn couldn't start: ${notReady(ready)}`);
       return {
         ok: false,
         status: 503,
@@ -502,6 +523,7 @@ export function makeChat(deps: ChatDeps): Chat {
       imageNames = await deps.store.saveImages(id, images.map((image) => ({ ...image, view: usableView(image.view) })));
       documentNames = await deps.store.saveDocuments(id, documents);
     } catch (err) {
+      failed("error", `a ${engine.id} turn couldn't start: its attachments weren't saved (${errorKind(err)})`);
       return { ok: false, status: 500, error: `Could not save the attachments: ${errorText(err)}` };
     }
     // Checked again: the status check and the saving above can take a moment.
@@ -586,7 +608,14 @@ export function makeChat(deps: ChatDeps): Chat {
           thread.messages.push(message);
           emit(run, { type: "message", message });
         }
+        const failure = turnFailure(outcome, run.stopped, engine.name);
+        if (failure) failed("warn", `a ${engine.id} turn failed: ${failure}`);
+        else {
+          const took = Date.parse(now()) - Date.parse(at);
+          log.info(`a ${engine.id} turn ${run.stopped ? "was stopped" : "ended"}: ${usageText(outcome.model ?? input.model, took, outcome.result?.usage)}`);
+        }
       } catch (err) {
+        failed("error", `a ${engine.id} turn failed: ${errorKind(err)}`);
         const message: ChatMessage = { role: "error", text: errorText(err), at: now() };
         thread.messages.push(message);
         emit(run, { type: "message", message });
@@ -658,6 +687,7 @@ export function makeChat(deps: ChatDeps): Chat {
           switch (event.type) {
             case "init":
               onStarted(event.sessionId);
+              if (event.model) outcome.model = event.model;
               break;
             case "text": {
               const text = (breakBefore ? "\n\n" : "") + event.text;
@@ -702,6 +732,31 @@ export function makeChat(deps: ChatDeps): Chat {
     return lost ? attempt(undefined) : first;
   }
 
+  /**
+   * Have the engine delete its logs of a deleted thread, which hold its
+   * conversation and a copy of every image attached to it. Its sessions are
+   * the one it resumes and the one its first turn asked for under the
+   * thread's id, which Claude Code may have started though the turn ended
+   * before saying so. Nothing here stops the thread being deleted.
+   */
+  async function forget(thread: ChatThread): Promise<void> {
+    const engine = deps.engines.find((candidate) => candidate.id === thread.engine);
+    const ids = [...new Set([thread.sessionId ?? thread.id, thread.id])];
+    try {
+      await engine?.forget?.(ids, deps.workDir);
+    } catch {
+      // The thread is gone either way.
+    }
+  }
+
+  async function remove(id: string): Promise<boolean> {
+    if (runs.has(id)) return false;
+    const thread = await deps.store.get(id);
+    if (!(await deps.store.remove(id))) return false;
+    if (thread) await forget(thread);
+    return true;
+  }
+
   return {
     status,
     async list() {
@@ -724,9 +779,11 @@ export function makeChat(deps: ChatDeps): Chat {
       run.stop();
       return true;
     },
-    async remove(id) {
-      if (runs.has(id)) return false;
-      return deps.store.remove(id);
+    remove,
+    async removeAll() {
+      let removed = 0;
+      for (const { id } of await deps.store.list()) if (await remove(id)) removed += 1;
+      return removed;
     },
     imageFile: (id, name) => deps.store.imageFile(id, name),
     documentFile: (id, name) => deps.store.documentFile(id, name),
@@ -754,6 +811,8 @@ interface TurnOutcome {
   /** The turn's steps as they stand, by `n`. */
   steps: TurnStep[];
   result?: Extract<AgentEvent, { type: "result" }>;
+  /** The model that answered, when the engine says. */
+  model?: string;
   code: number | null;
   stderr: string;
 }
@@ -799,6 +858,65 @@ function finishMessages(
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Why a finished turn failed, for the log, or null when it didn't: from its
+ * exit code and the kind the engine named (`failure`), never from its text.
+ * A turn the person stopped didn't fail.
+ */
+function turnFailure(outcome: Pick<TurnOutcome, "result" | "code">, stopped: boolean, engineName: string): string | null {
+  if (stopped) return null;
+  if (!outcome.result) {
+    return outcome.code === null ? "it was ended before it replied" : `it exited with code ${outcome.code} before it replied`;
+  }
+  return outcome.result.isError ? `${engineName} reported ${outcome.result.failure ?? "an error"}` : null;
+}
+
+/**
+ * What a turn that didn't fail used, for its line in the log: the model, how
+ * long it ran, and the model calls, tokens and cost the engine reports.
+ */
+function usageText(model: string | undefined, ms: number, usage: TurnUsage | undefined): string {
+  const parts = [model ?? "the default model", `${Math.max(0, Math.round(ms / 1000))} s`];
+  if (usage?.modelCalls !== undefined) parts.push(`${usage.modelCalls} model ${usage.modelCalls === 1 ? "call" : "calls"}`);
+  if (usage?.inputTokens !== undefined) {
+    const cached = usage.cachedTokens && usage.inputTokens ? ` (${Math.round((usage.cachedTokens / usage.inputTokens) * 100)}% cached)` : "";
+    parts.push(`${tokenCount(usage.inputTokens)} tokens in${cached}`);
+  }
+  if (usage?.outputTokens !== undefined) parts.push(`${tokenCount(usage.outputTokens)} out`);
+  if (usage?.costUsd !== undefined) parts.push(`$${usage.costUsd.toFixed(usage.costUsd < 0.1 ? 3 : 2)}`);
+  return parts.join(", ");
+}
+
+/** 950, 12.3k, 120k, 1.4M. */
+function tokenCount(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  return `${(n / 1_000_000).toFixed(1)}M`;
+}
+
+/** Why an engine can't take a turn, for the log. A broken one's detail can name a path, so it's left out. */
+function notReady(status: AgentStatus): string {
+  switch (status.state) {
+    case "missing":
+      return "not found";
+    case "signed-out":
+      return "signed out";
+    case "too-old":
+      return `version ${status.version} is older than ${status.minimum}`;
+    case "broken":
+      return "it doesn't run";
+    case "ok":
+      return "ready";
+  }
+}
+
+/** An error's kind without its message, which can name a file: a system error's code, else its name. */
+function errorKind(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (typeof code === "string" && /^E[A-Z]+$/.test(code)) return code;
+  return err instanceof Error ? err.name : "an error";
 }
 
 /**
@@ -1015,11 +1133,17 @@ export function activityText(name: string, input: Record<string, unknown>): stri
     case `${KB}kb_list_pages`:
     case `${KB}kb_list_notes`:
       return "Looking through the KB…";
+    case `${KB}kb_search_archive`:
+      return or(str("query"), (query) => `Searching the archive for ${quoted(query)}…`, "Searching the archive…");
+    case `${KB}kb_list_archive`:
+      return "Looking through the archive…";
     case `${KB}kb_get_space_instructions`:
       return "Reading the space's instructions…";
     case `${KB}kb_get_page`:
       // An empty slug is the home page; a missing one has not arrived yet.
       return typeof input.slug === "string" ? `Reading ${input.slug || "the home page"}…` : "Reading a page…";
+    case `${KB}kb_get_archived_page`:
+      return or(str("slug"), (slug) => `Reading ${slug} in the archive…`, "Reading an archived page…");
     case `${KB}kb_create_page`:
       return or(str("title"), (title) => `Writing ${quoted(title)}…`, "Writing a page…");
     case `${KB}kb_create_folder`:

@@ -128,18 +128,65 @@ export function scorePage(query: string, page: LoadedPage | null): number {
   return score;
 }
 
-/** Earliest position at which any query token appears, or -1 for none. */
-function firstTokenIndex(haystack: string, tokens: string[]): number {
+/** Characters within which a query's terms count as close together: about a sentence. */
+const NEARBY = 100;
+
+/**
+ * Where in `haystack`, lowercase with its white space collapsed, an excerpt for
+ * `tokens` opens: on the query as typed, where the text holds it whole; failing
+ * that, on the stretch of at most `NEARBY` characters holding the most of its
+ * different terms, the shortest such stretch and the first of equals; and so,
+ * where no two of them meet, on the first term to occur. -1 when none does.
+ *
+ * A page matches with its terms anywhere in it, so opening on the first of them
+ * alone could show a stray one far from the rest: "rules out local hidden
+ * variables" opened on the "out" of "come out opposite" a section earlier
+ * (feedback #145).
+ */
+function bestTokenIndex(haystack: string, tokens: string[]): number {
+  if (!tokens.length) return -1;
+  const whole = haystack.indexOf(tokens.join(" "));
+  if (whole !== -1) return whole;
+
+  const terms = [...new Set(tokens)];
+  const found: { at: number; end: number; term: number }[] = [];
+  terms.forEach((term, index) => {
+    for (let at = haystack.indexOf(term); at !== -1; at = haystack.indexOf(term, at + 1)) {
+      found.push({ at, end: at + term.length, term: index });
+    }
+  });
+  found.sort((a, b) => a.at - b.at);
+
+  // The shortest stretch that ends with each match in turn: it opens on the
+  // earliest match within NEARBY of that end, less any match of a term the
+  // stretch holds again further on.
+  const counts = terms.map(() => 0);
+  let held = 0;
+  let most = 0;
   let best = -1;
-  for (const token of tokens) {
-    const at = haystack.indexOf(token);
-    if (at !== -1 && (best === -1 || at < best)) best = at;
-  }
+  let shortest = Infinity;
+  let first = 0;
+  found.forEach((match, last) => {
+    if (counts[match.term]++ === 0) held += 1;
+    while (first < last && (match.end - found[first].at > NEARBY || counts[found[first].term] > 1)) {
+      if (--counts[found[first].term] === 0) held -= 1;
+      first += 1;
+    }
+    const span = match.end - found[first].at;
+    // Only a stretch of two terms or more is weighed by its length: one term
+    // alone opens on its first.
+    if (held > most || (held > 1 && held === most && span < shortest)) {
+      most = held;
+      best = found[first].at;
+      shortest = span;
+    }
+  });
   return best;
 }
 
 /**
- * Where the first query term occurs in `text`, as an index into `text` itself.
+ * Where an excerpt for the query opens in `text` (`bestTokenIndex`), as an
+ * index into `text` itself.
  *
  * The terms are lowercase, so they are looked for in a lowercased copy. Most
  * text keeps its length when lowercased, and then an index in the copy is the
@@ -151,7 +198,7 @@ function firstTokenIndex(haystack: string, tokens: string[]): number {
  */
 function matchIndex(text: string, tokens: string[]): number {
   const lower = text.toLowerCase();
-  if (lower.length === text.length) return firstTokenIndex(lower, tokens);
+  if (lower.length === text.length) return bestTokenIndex(lower, tokens);
 
   let mapped = "";
   const origin: number[] = [];
@@ -162,7 +209,7 @@ function matchIndex(text: string, tokens: string[]): number {
     for (let unit = 0; unit < lowered.length; unit += 1) origin.push(at);
     at += char.length;
   }
-  const index = firstTokenIndex(mapped, tokens);
+  const index = bestTokenIndex(mapped, tokens);
   return index === -1 ? -1 : origin[index];
 }
 
@@ -170,7 +217,8 @@ function matchIndex(text: string, tokens: string[]): number {
  * A keyword-in-context snippet of `body`, a page's text as `plainText` reads
  * it, so that the excerpt shows what the page says rather than its Markdown,
  * and no markup takes up the `lead`. The window starts `lead` characters
- * before the first query term that occurs in the body, moved forward to the
+ * before the query's place in the body (`bestTokenIndex`: the query whole, or
+ * most of its terms together, or else the first of them), moved forward to the
  * start of a word so it never opens on the tail of one ("...dov,"), and runs
  * for `EXCERPT_LENGTH` characters. Falls back to the page's `summary` (then
  * the body's opening) only when the query matched somewhere else entirely — a
@@ -199,15 +247,17 @@ function wordStart(text: string, start: number, limit: number): number {
 }
 
 /**
- * The heading a query's first body match sits under.
+ * The heading over the query's place in the body, chosen as the excerpt's is
+ * (`bestTokenIndex`), so that a link to the section an agent takes from
+ * `kb_search` goes where the excerpt it read is (feedback #145).
  *
- * Works in lines rather than characters on purpose: `excerptFor` above windows
- * a whitespace-collapsed copy of the body, so the index it finds cannot be
- * mapped back to a position in the source — but `extractSections` reports each
- * heading's line, so scanning the body line by line lines the two up directly.
+ * The body is read as one line, as the excerpt reads its text, noting the
+ * source line each character came from: `extractSections` reports each heading
+ * by its line. It reads the Markdown where the excerpt reads the page's text,
+ * so the two can differ only where markup sits between the words.
  *
- * Returns undefined when the term appears only above the first heading, which is
- * the honest answer: there is no section to link to.
+ * Returns undefined when that place is above the first heading, which is the
+ * honest answer: there is no section to link to.
  */
 export function sectionFor(
   query: string,
@@ -218,21 +268,29 @@ export function sectionFor(
   const tokens = searchTokens(query);
   if (!tokens.length) return undefined;
 
-  const lines = body.split("\n");
-  for (let line = 0; line < lines.length; line += 1) {
-    const haystack = normalizeText(lines[line]);
-    if (!tokens.some((token) => haystack.includes(token))) continue;
-
-    let found: Section | undefined;
-    for (const section of sections) {
-      if (section.line <= line) found = section;
-      else break;
+  let text = "";
+  const lineOf: number[] = [];
+  body.split("\n").forEach((source, line) => {
+    const words = normalizeText(source);
+    if (!words) return;
+    if (text) {
+      text += " ";
+      lineOf.push(line);
     }
-    // A hit on the heading line itself belongs to that heading, which the
-    // `<=` above already picks; a hit before any heading belongs to none.
-    return found ? { anchor: found.anchor, text: found.text } : undefined;
+    text += words;
+    for (let unit = 0; unit < words.length; unit += 1) lineOf.push(line);
+  });
+  const at = bestTokenIndex(text, tokens);
+  if (at === -1) return undefined;
+
+  let found: Section | undefined;
+  for (const section of sections) {
+    if (section.line <= lineOf[at]) found = section;
+    else break;
   }
-  return undefined;
+  // A hit on the heading line itself belongs to that heading, which the
+  // `<=` above already picks; a hit before any heading belongs to none.
+  return found ? { anchor: found.anchor, text: found.text } : undefined;
 }
 
 function clamp(text: string, start: number): string {
@@ -248,18 +306,22 @@ function clamp(text: string, start: number): string {
  * own landing page, which `Content.spaceTree` deliberately omits — in the sidebar
  * that page is the one sitting at the top of the switcher, so leaving it
  * unsearchable is surprising.
+ *
+ * `archived` is the archive, what the live tree leaves out (`archivedIndex`).
+ * The archived tree is not: it also holds the live pages an archived one sits
+ * under, to place it, and misses a live page under an archived folder.
  */
 async function candidates(
   content: Content,
   filter: TreeFilter,
   space?: string
 ): Promise<PageNode[]> {
-  const top = await content.tree(filter);
-  if (!space) return flatten(top);
-
-  const key = content.spaceKeyOf(space);
+  const archive = filter === "archived" ? await content.archivedIndex() : null;
+  const top = await content.tree(archive ? "all" : filter);
+  const key = space ? content.spaceKeyOf(space) : "";
   const node = key ? top.find((n) => n.slug === key) : undefined;
-  return node ? flatten([node]) : [];
+  const nodes = !space ? flatten(top) : node ? flatten([node]) : [];
+  return archive ? nodes.filter((n) => archive.has(n.slug)) : nodes;
 }
 
 export async function searchPages(

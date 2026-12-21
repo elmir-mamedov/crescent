@@ -5,9 +5,16 @@
  * output becomes a few typed events. Each engine (claude-cli.ts,
  * codex-cli.ts) supplies its own arguments and its own reading of the output;
  * the process plumbing they share lives here.
+ *
+ * The program keeps each conversation in a log of its own, outside crescent,
+ * which holds the text and every image shown in it. An engine knows where,
+ * and deletes a thread's log when the thread is deleted (`forget`). Those
+ * folders belong to the programs and change between versions, so forgetting
+ * deletes only files named after the thread's sessions, never through a link,
+ * and leaves whatever it does not find.
  */
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import fs from "node:fs";
+import fs, { promises as fsp } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -22,8 +29,8 @@ export type AgentStatus =
 
 /** One thing a turn reported, reduced to what the chat shows or records. */
 export type AgentEvent =
-  /** The session has started (or resumed) under this id. */
-  | { type: "init"; sessionId: string }
+  /** The session has started (or resumed) under this id, on `model` when the engine says which. */
+  | { type: "init"; sessionId: string; model?: string }
   /** A piece of the reply as it arrives; the whole of it follows in `assistant`. */
   | { type: "text"; text: string }
   /** The agent has started to think: about the question, or about what a tool returned. */
@@ -39,7 +46,25 @@ export type AgentEvent =
   | { type: "tool_result"; toolUseId: string; isError: boolean; text: string }
   /** Something worth showing on the activity line that is not a tool call. */
   | { type: "notice"; text: string }
-  | { type: "result"; isError: boolean; text: string };
+  /**
+   * The turn's end, with what it used as far as the engine says. A failed one
+   * may say what kind of failure it was, in the engine's own fixed terms
+   * (`authentication_error (401)`), for the log, which never quotes `text`.
+   */
+  | { type: "result"; isError: boolean; text: string; failure?: string; usage?: TurnUsage };
+
+/** What a turn used, for its line in the log: each part only when the engine reports it. */
+export interface TurnUsage {
+  /** How many times the agent called the model, which Claude Code counts as turns. */
+  modelCalls?: number;
+  /** Tokens read, cached ones included. */
+  inputTokens?: number;
+  /** Of those, the ones read from the cache. */
+  cachedTokens?: number;
+  outputTokens?: number;
+  /** In US dollars, as the engine reckons it. */
+  costUsd?: number;
+}
 
 /**
  * A tool call is named the way Claude Code names it — `mcp__kb25__<tool>`,
@@ -127,6 +152,14 @@ export interface Engine {
   readsDocuments?: boolean;
   /** True when a resume failed because the engine no longer has the session. */
   lostSession(stderr: string): boolean;
+  /**
+   * Delete the program's own logs of sessions `ids`, which a deleted thread
+   * leaves behind: they hold its conversation and every image shown in it.
+   * `dir` is as for a turn, and the program's folders are found from `env`
+   * as the program finds them. Quiet: it never throws, and leaves what it
+   * cannot find or remove.
+   */
+  forget?(ids: readonly string[], dir: string, env?: NodeJS.ProcessEnv): Promise<void>;
 }
 
 /**
@@ -141,6 +174,38 @@ export function isModelName(value: string): boolean {
 /** An effort level as a program takes it: `low`, `xhigh`, `max`. */
 export function isEffortName(value: string): boolean {
   return /^[a-z]{1,20}$/.test(value);
+}
+
+/**
+ * A session id as both programs make them, a UUID: a thread's own for Claude
+ * Code, Codex's choice for Codex. That it is one is also the guard against
+ * paths, since forgetting a session deletes files named after it.
+ */
+export function isSessionId(id: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+}
+
+/** Whether `fsPath` is a folder, and not a link to one. */
+export async function isPlainFolder(fsPath: string): Promise<boolean> {
+  try {
+    return (await fsp.lstat(fsPath)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Delete the file or folder at `fsPath`, unless it is a link or is not there.
+ * A link inside a folder goes as a link: what it points to stays. Quiet.
+ */
+export async function removePlain(fsPath: string): Promise<void> {
+  try {
+    const stat = await fsp.lstat(fsPath);
+    if (stat.isFile()) await fsp.unlink(fsPath);
+    else if (stat.isDirectory()) await fsp.rm(fsPath, { recursive: true, force: true });
+  } catch {
+    // Gone already, or not ours to remove: the thread goes regardless.
+  }
 }
 
 /**

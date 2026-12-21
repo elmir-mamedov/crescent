@@ -17,18 +17,23 @@
  * held until then: followed by a tool call, it goes to the activity line;
  * left when the turn ends, it is the reply.
  */
-import { promises as fs } from "node:fs";
+import { promises as fs, type Dirent } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   checkProgram,
   findProgram,
   isEffortName,
   isModelName,
+  isPlainFolder,
+  isSessionId,
   programCandidates,
+  removePlain,
   runQuiet,
   runToEnd,
   startProcessTurn,
   type AgentEvent,
+  type TurnUsage,
   type AgentStatus,
   type Engine,
   type McpServerSpec,
@@ -228,14 +233,16 @@ export function codexReader(): (line: string) => AgentEvent[] {
         }
         if (item.type === "error" && typeof item.message === "string") return [{ type: "notice", text: item.message }];
         return [];
-      case "turn.completed":
-        return [...reply(), { type: "result", isError: false, text: "" }];
+      case "turn.completed": {
+        const usage = codexUsage(raw.usage);
+        return [...reply(), { type: "result", isError: false, text: "", ...(usage && { usage }) }];
+      }
       case "turn.failed": {
         const error = (raw.error && typeof raw.error === "object" ? raw.error : {}) as Json;
-        return [
-          ...reply(),
-          { type: "result", isError: true, text: typeof error.message === "string" ? error.message : "Codex reported an error." },
-        ];
+        const text = typeof error.message === "string" ? error.message : "Codex reported an error.";
+        // Codex gives a message alone; the HTTP status in it is the one part fit for the log.
+        const status = /\bstatus:? ([45]\d\d)\b/i.exec(text)?.[1];
+        return [...reply(), { type: "result", isError: true, text, ...(status && { failure: `status ${status}` }) }];
       }
       case "error":
         // Reconnecting and the like; a fatal one is followed by turn.failed.
@@ -246,6 +253,22 @@ export function codexReader(): (line: string) => AgentEvent[] {
   };
 }
 
+/** What a turn used, from turn.completed: tokens alone, as Codex reports no cost or count of calls. */
+function codexUsage(value: unknown): TurnUsage | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Json;
+  const count = (field: string) => (typeof raw[field] === "number" && (raw[field] as number) >= 0 ? (raw[field] as number) : undefined);
+  const usage: TurnUsage = {};
+  // As in OpenAI's API, the tokens read include the cached ones.
+  const input = count("input_tokens");
+  const cached = count("cached_input_tokens");
+  const output = count("output_tokens");
+  if (input !== undefined) usage.inputTokens = input;
+  if (cached !== undefined) usage.cachedTokens = cached;
+  if (output !== undefined) usage.outputTokens = output;
+  return Object.keys(usage).length ? usage : undefined;
+}
+
 /** The text blocks of an MCP tool result's content. */
 function contentText(content: unknown): string {
   if (!Array.isArray(content)) return "";
@@ -253,6 +276,47 @@ function contentText(content: unknown): string {
     .filter((b): b is Json => !!b && typeof b === "object" && (b as Json).type === "text")
     .map((b) => String(b.text ?? ""))
     .join("\n");
+}
+
+/**
+ * Codex's own folder: `CODEX_HOME`, else `~/.codex`. A relative one is taken
+ * from `cwd`, where a turn runs, as Codex takes it.
+ */
+export function codexHome(cwd: string, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
+  return path.resolve(cwd, env.CODEX_HOME || path.join(home, ".codex"));
+}
+
+/** The session a Codex log is of, from its name, `rollout-<time>-<session>.jsonl`. */
+const ROLLOUT = /^rollout-.+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+
+/**
+ * Delete Codex's logs of sessions `ids`. Codex files each under
+ * `<home>/sessions/<yyyy>/<mm>/<dd>/`, by the day it started (0.157.0), so
+ * every folder in `sessions` is looked through, none reached by a link.
+ */
+export async function forgetCodexSessions(ids: readonly string[], home: string): Promise<void> {
+  const sessions = new Set(ids.filter(isSessionId).map((id) => id.toLowerCase()));
+  const root = path.join(home, "sessions");
+  if (sessions.size === 0 || !(await isPlainFolder(root))) return;
+  const look = async (folder: string, depth: number): Promise<void> => {
+    let entries: Dirent[];
+    try {
+      entries = await fs.readdir(folder, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const at = path.join(folder, entry.name);
+      // A Dirent describes the entry itself: a link is neither a folder nor a file.
+      if (entry.isDirectory()) {
+        if (depth < 4) await look(at, depth + 1);
+      } else if (entry.isFile()) {
+        const session = ROLLOUT.exec(entry.name)?.[1].toLowerCase();
+        if (session && sessions.has(session)) await removePlain(at);
+      }
+    }
+  };
+  await look(root, 1);
 }
 
 export const codexEngine: Engine = {
@@ -295,4 +359,7 @@ export const codexEngine: Engine = {
   // `-i` splits its value at commas, and drops the pieces without a word.
   canShow: (file) => !file.includes(","),
   lostSession: (stderr) => /no rollout found/i.test(stderr),
+  async forget(ids, dir, env = process.env) {
+    await forgetCodexSessions(ids, codexHome(path.join(dir, "codex"), env)).catch(() => {});
+  },
 };

@@ -12,11 +12,11 @@ import {
   labelsHref,
   layout,
   folderLayout,
-  loginLayout,
   spacesLayout,
   updateGateLayout,
   DIAGRAM_MODEL,
   FIND_MODEL,
+  findHash,
   TAB_MODEL,
   type AllSpacesDashboardsView,
   type ArchiveView,
@@ -27,7 +27,6 @@ import {
   type LabelsDashboardView,
   type PageView,
   type FolderView,
-  type LoginView,
   type SpacesView,
   type UpdateGateView,
 } from "./views.js";
@@ -58,7 +57,6 @@ function pageView(overrides: Partial<PageView> = {}): PageView {
     titles: new Map([["kb25/notes", "Notes"]]),
     title: "Notes",
     contentHtml: "<p>hi</p>",
-    username: "alice",
     ...overrides,
   };
 }
@@ -111,7 +109,6 @@ function dashboardView(overrides: Partial<DashboardView> = {}): DashboardView {
       newestAt: "2026-08-17T11:00:00Z",
     },
     now: Date.parse("2026-08-17T12:00:00Z"),
-    username: "alice",
     ...overrides,
   };
 }
@@ -125,7 +122,6 @@ function galleryView(overrides: Partial<GalleryView> = {}): GalleryView {
     titles: new Map([["kb25", "KB25"]]),
     spaceTitle: "KB25",
     images: [{ path: "shot.png", size: 1024, modified: 0 }],
-    username: "alice",
     ...overrides,
   };
 }
@@ -148,7 +144,6 @@ function dashboardsView(overrides: Partial<DashboardsView> = {}): DashboardsView
         valueLabel: "open tasks",
       },
     ],
-    username: "alice",
     ...overrides,
   };
 }
@@ -177,7 +172,6 @@ function allSpacesView(overrides: Partial<AllSpacesDashboardsView> = {}): AllSpa
       { key: "kb25", title: "KB25", stats: stats(1) },
       { key: "physics", title: "Physics", icon: "⚛️", stats: stats(2) },
     ],
-    username: "alice",
     ...overrides,
   };
 }
@@ -207,7 +201,6 @@ function labelsView(overrides: Partial<LabelsDashboardView> = {}): LabelsDashboa
     results: [
       { slug: "kb25/ops/deploy", title: "Deploy", labels: ["Draft", "Legacy"], text: "How we ship." },
     ],
-    username: "alice",
     ...overrides,
   };
 }
@@ -618,7 +611,6 @@ function folderView(overrides: Partial<FolderView> = {}): FolderView {
     titles: new Map([["kb25/box", "Box"]]),
     title: "Box",
     children: [],
-    username: "alice",
     ...overrides,
   };
 }
@@ -661,7 +653,6 @@ function spacesView(overrides: Partial<SpacesView> = {}): SpacesView {
     spaces: [
       { key: "kb25", title: "KB25", summary: "Notes", icon: "📘", archived: false },
     ],
-    username: "alice",
     ...overrides,
   };
 }
@@ -936,7 +927,6 @@ function archiveView(overrides: Partial<ArchiveView> = {}): ArchiveView {
       }),
     ],
     titles: new Map([["kb25", "KB25"]]),
-    username: "alice",
     ...overrides,
   };
 }
@@ -1029,7 +1019,6 @@ test("every view with a sidebar holds the first paint for it, and only those", (
     ["folder", folderLayout(folderView())],
     ["edit", editLayout(editView())],
     ["dashboard", dashboardLayout(dashboardView())],
-    ["login", loginLayout({ siteTitle: "KB", next: "/" } as LoginView)],
     ["spaces", spacesLayout(spacesView())],
     ["update gate", updateGateLayout(gateView())],
   ];
@@ -1534,7 +1523,6 @@ test("dashboard: no button outside a space, where it would report on nothing", (
   const html = spacesLayout({
     siteTitle: "KB",
     spaces: [{ key: "kb25", title: "KB25", archived: false }],
-    username: "alice",
   } satisfies SpacesView);
   // The stylesheet still carries the rule — it is the anchor that must be absent.
   assert.doesNotMatch(html, /class="dash-button"/);
@@ -1553,7 +1541,6 @@ test("gallery: no button outside a space, and the key is URL-encoded inside one"
   const home = spacesLayout({
     siteTitle: "KB",
     spaces: [{ key: "kb25", title: "KB25", archived: false }],
-    username: "alice",
   } satisfies SpacesView);
   assert.doesNotMatch(home, /class="gallery-button"/);
   assert.match(layout(pageView({ spaceKey: "a b&c" })), /href="\/_gallery\?space=a%20b%26c"/);
@@ -1885,7 +1872,6 @@ function editView(over: Partial<EditView> = {}): EditView {
     titles: new Map([["kb25/notes", "Notes"]]),
     title: "Notes",
     raw: "---\ntitle: Notes\n---\n# Notes\n",
-    username: "elmir",
     ...over,
   };
 }
@@ -2170,7 +2156,7 @@ test("views: every inline script in every layout parses as JavaScript", () => {
     ["dashboard", dashboardLayout(dashboardView())],
     ["dashboards", dashboardsLayout(dashboardsView())],
     ["labels", labelsDashboardLayout(labelsView())],
-    ["spaces", spacesLayout({ siteTitle: "KB", spaces: [], username: "u" } as SpacesView)],
+    ["spaces", spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView)],
     ["edit", editLayout(editView())],
     [
       "edit-instructions",
@@ -2281,6 +2267,35 @@ test("pages are dark until the reader picks a theme", () => {
   assert.match(html, /return s === "light" \|\| s === "dark" \? s : "dark";/);
   // The OS setting no longer decides it; only the saved choice does.
   assert.doesNotMatch(html.slice(0, html.indexOf("</head>")), /systemDark/);
+});
+
+test("feedback #129: a page Back puts back wears the theme picked since, not the one it was left in", () => {
+  const head = layout(pageView()).split("</head>")[0];
+  const script = [...head.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('"kb:theme"'));
+  assert.ok(script, "the theme script is in <head>");
+  const store = new Map<string, string>([["kb:theme", "dark"]]);
+  const root = { dataset: {} as Record<string, string> };
+  const listeners = new Map<string, (event: { persisted: boolean }) => void>();
+  let drawn = 0;
+  const window = {
+    __renderMermaid: () => (drawn += 1),
+    addEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => listeners.set(type, fn),
+  };
+  const document = { documentElement: root, addEventListener: () => {} };
+  const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  new Function("window", "document", "localStorage", script)(window, document, localStorage);
+  assert.equal(root.dataset.theme, "dark");
+  drawn = 0;
+  // Switched to light on another page, then Back.
+  store.set("kb:theme", "light");
+  listeners.get("pageshow")?.({ persisted: false });
+  assert.equal(root.dataset.theme, "dark", "a page that loads has worn the theme already");
+  listeners.get("pageshow")?.({ persisted: true });
+  assert.equal(root.dataset.theme, "light");
+  assert.equal(drawn, 1, "its diagrams are drawn again in it");
+  // Put back in the theme it already wears, it draws nothing again.
+  listeners.get("pageshow")?.({ persisted: true });
+  assert.equal(drawn, 1);
 });
 
 test("headings get a scroll margin, and smooth scrolling stays off", () => {
@@ -2479,20 +2494,17 @@ test("Help documents section linking and the pin syntax", () => {
   assert.match(html, /\{#my-anchor\}/);
 });
 
-test("views: with sign-in off the corner keeps its tools but drops Log out", () => {
-  const html = spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView);
+test("views: the corner holds its tools, and no Log out, since there is no sign-in", () => {
+  const html = spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView);
   assert.match(html, /class="session-corner"/);
   assert.match(html, /data-help-open/);
   assert.match(html, /data-theme-toggle/);
-  assert.doesNotMatch(html, /\/_logout/);
-
-  const signedIn = spacesLayout({ siteTitle: "KB", spaces: [], username: "alice" } as SpacesView);
-  assert.match(signedIn, /action="\/_logout"/);
+  assert.doesNotMatch(html, /\/_logout|Log out/);
 });
 
 test("views: every page with the corner carries a hidden update card that asks /_update", () => {
   for (const html of [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ]) {
     assert.match(html, /<div class="update-card" data-update role="status" aria-live="polite" hidden><\/div>/);
@@ -2518,7 +2530,7 @@ test("views: after an update the card says so from the server's record, and clos
 
 test("views: every page with the corner can ask about usage statistics, and Help can change the answer", () => {
   for (const html of [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ]) {
     assert.match(html, /<div class="update-card" data-telemetry role="region" aria-label="Usage statistics" hidden><\/div>/);
@@ -2577,7 +2589,7 @@ test("feedback #21: the update gate escapes what the server says, and follows an
 
 test("views: every page with the corner offers feedback, through /_feedback", () => {
   for (const html of [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ]) {
     assert.match(html, /<button type="button" class="feedback-button" data-feedback-open aria-label="Send feedback"/);
@@ -2772,10 +2784,9 @@ test("feedback #26, #27: only crescent's window, swiping with two fingers, gets 
     assert.equal(rig.listeners.size, 0);
     assert.equal(rig.style.overscrollBehaviorX, undefined);
   }
-  for (const html of [layout(pageView()), loginLayout({ siteTitle: "KB", next: "/" } as LoginView)]) {
-    const head = html.slice(0, html.indexOf("</head>"));
-    assert.match(head, /const shell = window\.kbWindow;\s*if \(!shell \|\| !shell\.swipe\) return;/);
-  }
+  const html = layout(pageView());
+  const head = html.slice(0, html.indexOf("</head>"));
+  assert.match(head, /const shell = window\.kbWindow;\s*if \(!shell \|\| !shell\.swipe\) return;/);
   // Nor over a dialog, the feedback dialog's shadow root included.
   assert.match(swipeScript(), /document\.querySelector\("dialog\[open\]"\) \|\| \(over && over\.closest\("dialog, feedback-widget"\)\)/);
 });
@@ -2805,9 +2816,8 @@ function asDesktop<T>(render: () => T): T {
 
 test("views: a server started from a terminal offers no Quit", () => {
   for (const html of [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
-    loginLayout({ siteTitle: "KB", next: "/" } as LoginView),
   ]) {
     assert.doesNotMatch(html, /data-quit-open/);
     assert.doesNotMatch(html, /data-quit-dialog/);
@@ -2936,7 +2946,7 @@ test("views: a page change waits behind the feedback dialog instead of reloading
 
 test("views: a launcher-started server's corner offers Quit, behind a confirmation", () => {
   for (const html of asDesktop(() => [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
   ])) {
     assert.match(html, /<button type="button" class="quit-button" data-quit-open aria-label="Quit crescent"/);
@@ -2946,20 +2956,16 @@ test("views: a launcher-started server's corner offers Quit, behind a confirmati
   }
 });
 
-test("views: every page of a launcher-started server hears that KB25 quit, sign-in included", () => {
+test("views: every page of a launcher-started server hears that KB25 quit", () => {
   for (const html of asDesktop(() => [
-    spacesLayout({ siteTitle: "KB", spaces: [], username: "" } as SpacesView),
+    spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView),
     layout(pageView()),
-    loginLayout({ siteTitle: "KB", next: "/" } as LoginView),
   ])) {
     const head = html.slice(0, html.indexOf("</head>"));
     assert.match(head, /channel\.addEventListener\("message", \(event\) => \{ if \(event\.data === "quit"\) showQuit\(\); \}\)/);
     // Nothing reports tabs open any more: KB25's window decides when it quits.
     assert.doesNotMatch(head, /_presence|navigator\.locks/);
   }
-  // Signing in is still needed to quit.
-  const login = asDesktop(() => loginLayout({ siteTitle: "KB", next: "/" } as LoginView));
-  assert.doesNotMatch(login, /class="quit-button"/);
 });
 
 // --- find on the page (feedback #44) ----------------------------------------
@@ -3079,18 +3085,35 @@ interface FindKey {
   stopPropagation(): void;
 }
 
-/** A page's FIND_SCRIPT run on fakes: its bar, a way to open it, and Esc pressed at an element. */
-function findPage() {
+/**
+ * A page's FIND_SCRIPT run on fakes: its bar, a way to open it, and Esc pressed
+ * at an element. `hash` is the address's fragment as the page loads.
+ */
+function findPage(hash = "") {
   const script = [...layout(pageView()).matchAll(/<script>([\s\S]*?)<\/script>/g)]
     .map((m) => m[1])
     .find((s) => s.includes("window.kb25Find = "));
   assert.ok(script, "the page carries the find script");
   const bar = new FindElement();
+  // Hidden until opened, as FIND_BAR draws it.
+  bar.hidden = true;
+  const input = new FindElement("input", "text");
+  bar.querySelector = (selector?: string) => (selector === "[data-find-input]" ? input : new FindElement());
+  const location = { hash, pathname: "/kb25/page", search: "" };
+  const replaced: string[] = [];
+  const history = {
+    state: null,
+    replaceState(_state: unknown, _title: string, url: string) {
+      replaced.push(url);
+      location.hash = "";
+    },
+  };
   const modal = { open: false };
   const windowListeners = new Map<string, (event: FindKey) => void>();
   const win: Record<string, unknown> = {
     CSS: { highlights: new Map() },
     getSelection: () => null,
+    setTimeout: () => 0,
     addEventListener: (type: string, fn: (event: FindKey) => void) => windowListeners.set(type, fn),
   };
   const doc = {
@@ -3101,6 +3124,7 @@ function findPage() {
       selector === "[data-find]" ? bar : selector === "dialog:modal" && modal.open ? new FindElement("dialog") : null,
     querySelectorAll: () => [],
     addEventListener: () => {},
+    readyState: "complete",
   };
   class Highlight {
     priority = 0;
@@ -3116,6 +3140,8 @@ function findPage() {
     "MutationObserver",
     "sessionStorage",
     "Element",
+    "location",
+    "history",
     script
   )(
     win,
@@ -3127,7 +3153,9 @@ function findPage() {
       observe(): void {}
     },
     { getItem: () => "", setItem: () => {} },
-    FindElement
+    FindElement,
+    location,
+    history
   );
   const key = (): FindKey => ({
     key: "Escape",
@@ -3141,6 +3169,9 @@ function findPage() {
   });
   return {
     bar,
+    input,
+    location,
+    replaced,
     modal,
     open: () => (win.kb25Find as (action: string) => boolean)("open"),
     /** Esc pressed at an element, after what listens before the window has had it. */
@@ -3195,6 +3226,47 @@ test("feedback #114: the chat drawer and a note keep the Esc that closes them fr
   const html = layout(pageView());
   assert.match(html, /if \(event\.key !== "Escape"\) return;\s*\/\/[^\n]*\n\s*event\.preventDefault\(\);\s*if \(!history\.hidden\)/);
   assert.match(html, /if \(popover \|\| composer\) event\.preventDefault\(\);\s*closePopover\(\);/);
+});
+
+test("Earlier chats: Delete all asks first, in its place, and only its confirm button deletes", () => {
+  const html = layout(pageView());
+  assert.match(html, /if \(deletable > 1\) rows\.push\(deleteAllFoot\(deletable, deletable < threads\.length\)\);/);
+  assert.match(html, /const ask = el\("button", "chat-history-delete-all", "Delete all chats"\);/);
+  assert.match(
+    html,
+    /const confirm = el\("button", "button danger", "Delete all"\);\s*confirm\.type = "button";\s*confirm\.addEventListener\("click", async \(\) => \{\s*cancel\.disabled = confirm\.disabled = true;\s*await fetch\("\/_chat\/threads\/delete-all", \{ method: "POST" \}\)/
+  );
+  assert.equal(html.match(/\/_chat\/threads\/delete-all/g)?.length, 1);
+});
+
+test("a page opened from a search result opens the find bar on what was searched for", () => {
+  const page = findPage("#find=spin%20%C3%A9tat");
+  assert.equal(page.bar.hidden, false);
+  assert.equal(page.input.value, "spin état");
+  // The fragment comes off at once, so a reload or a copied link is the page itself.
+  assert.deepEqual(page.replaced, ["/kb25/page"]);
+  assert.equal(page.location.hash, "");
+
+  // Nothing searched for: the fragment still goes, and the bar stays shut.
+  const empty = findPage("#find=");
+  assert.equal(empty.bar.hidden, true);
+  assert.deepEqual(empty.replaced, ["/kb25/page"]);
+
+  // Words the sidebar found apart are tried one at a time (a backslash lost
+  // in the template would split on the letter s).
+  assert.match(layout(pageView()), /wanted\.split\(\/\\s\+\/\)/);
+
+  // A section link, or none, is not the find bar's.
+  for (const hash of ["", "#measurement", "#note-n1"]) {
+    const other = findPage(hash);
+    assert.equal(other.bar.hidden, true, hash);
+    assert.deepEqual(other.replaced, [], hash);
+  }
+});
+
+test("findHash sends what was searched for, trimmed and encoded", () => {
+  assert.equal(findHash(" spin up "), "#find=spin%20up");
+  assert.equal(findHash("a&b #c"), "#find=a%26b%20%23c");
 });
 
 test("views with no page to read leave Cmd/Ctrl+F alone", () => {
@@ -3701,7 +3773,6 @@ test("views: every page with the corner has the chat, told which page is open", 
     assert.match(html, new RegExp(`<section class="chat-drawer" data-chat data-chat-slug="${slug}" aria-label="Chat" hidden>`));
     assert.match(html, /data-chat-pages \/> Write to KB/);
   }
-  assert.doesNotMatch(loginLayout({ siteTitle: "KB", next: "/" } as LoginView), /data-chat/);
 });
 
 test("views: images and PDFs are attached from the paperclip, which picks only those, or dropped on the drawer", () => {
@@ -3839,9 +3910,11 @@ test("views: the open chat comes back as the last page left it, and the server's
   assert.match(script, /if \(session\.get\("open"\) === "1"\) \{\s*setOpen\(true\);\s*restoreView\(\);\s*start\(false\);/);
   assert.match(script, /if \(!view \|\| \(thread \? thread\.id : null\) !== threadId\) return;/);
   // A loaded thread is drawn out of sight and put in the log at once, never
-  // by emptying the log first.
+  // by emptying the log first. Only a page put back from the cache empties
+  // it, forgetting what it drew, and draws it again before it paints.
   assert.match(script, /log\.replaceChildren\(next\.node\);/);
-  assert.doesNotMatch(script, /log\.replaceChildren\(\);/);
+  assert.equal(script.match(/log\.replaceChildren\(\);/g)?.length, 1);
+  assert.match(script.match(/function forget\(\) \{[\s\S]*?\n  \}/)?.[0] ?? "", /log\.replaceChildren\(\);/);
   // A running turn's replay goes with it, until the stream says it is live.
   assert.match(script, /if \(thread\.running\) return attach\(next\);/);
   assert.match(script, /if \(event\.type === "live"\) \{\s*if \(!pending\) return;\s*pending = false;[^}]*?setActivity\(next\.activity\);\s*if \(question && stepBlock\) question\.after\(stepBlock\);\s*setSteps\(next\.steps\);\s*settle\(next\);/);
@@ -3851,6 +3924,104 @@ test("views: the open chat comes back as the last page left it, and the server's
   assert.match(script, /if \(thread && thread\.running\) \{\s*setBusy\(true\);\s*setActivity\(thread\.activity\);\s*setSteps\([^;]*\);\s*\}\s*settle\(next\);/);
   // A thread asked for after another is not drawn over by the first.
   assert.match(script, /if \(ticket !== loads\) return;/);
+});
+
+test("feedback #129: a page Back puts back draws the chat as the window has it, not as it was left", () => {
+  const html = layout(pageView());
+  const script = html.slice(html.indexOf('const drawer = document.querySelector("[data-chat]")'));
+  // forget, show, the pageshow listener and the first show, run against the
+  // window's storage and stand-ins for the rest of the script.
+  const tail = script.match(/\n  function forget\(\) \{[\s\S]*?\n  show\(\);\n/)?.[0] ?? "";
+  assert.ok(tail, "the script ends with forget, show and its listener");
+  const calls: string[] = [];
+  const stored = new Map<string, string>([["open", "1"], ["thread", "earlier"]]);
+  const session = {
+    get: (key: string) => stored.get(key) ?? null,
+    set: (key: string, value: string | null) => (value === null ? stored.delete(key) : stored.set(key, value)),
+  };
+  const listeners = new Map<string, (event: { persisted: boolean }) => void>();
+  const node = () => ({ hidden: false, textContent: "" });
+  const env = {
+    calls,
+    session,
+    saved: { get: () => null },
+    window: { addEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => listeners.set(type, fn) },
+    log: { ...node(), replaceChildren: () => calls.push("log emptied") },
+    titleEl: { ...node(), textContent: "An earlier chat" },
+    engineLabel: node(),
+    enginePicker: node(),
+    runRow: node(),
+    history: { ...node(), hidden: false },
+    setup: node(),
+    form: node(),
+    input: { value: "" },
+    URL: { revokeObjectURL: (url: string) => calls.push("revoke " + url) },
+  };
+  const page = new Function(
+    "env",
+    `const { calls, session, saved, window, log, titleEl, engineLabel, enginePicker, runRow, history, setup, form, input, URL } = env;
+    let loads = 0;
+    let loaded = true;
+    let engines = [{ id: "claude" }];
+    let threadId = session.get("thread");
+    let threadEngine = "claude";
+    let shownThread = "earlier";
+    let pane = { node: log, messages: [{ role: "user" }] };
+    let attachments = [{ url: "blob:image" }];
+    const closeSource = () => calls.push("closeSource");
+    const setBusy = (on) => calls.push("setBusy " + on);
+    const renderAttachments = () => calls.push("renderAttachments " + attachments.length);
+    const setPages = (on) => calls.push("setPages " + on);
+    const restoreImages = () => calls.push("restoreImages");
+    const restoreQuotes = () => calls.push("restoreQuotes");
+    const setOpen = (open) => calls.push("setOpen " + open);
+    const restoreView = () => calls.push("restoreView " + threadId);
+    const start = (fresh) => calls.push("start " + fresh);
+    ${tail}
+    return () => ({ loads, loaded, engines, threadId, threadEngine, shownThread, pane, attachments });`
+  )(env) as () => Record<string, unknown>;
+  // The page loads with the drawer open on a chat, drawn before it paints.
+  assert.deepEqual(calls, ["setPages false", "restoreImages", "restoreQuotes", "setOpen true", "restoreView earlier", "start false"]);
+  // On the next page the drawer is closed, a new chat started and a message
+  // begun; then Back puts the first page back as it was left.
+  stored.delete("open");
+  stored.set("thread", "later");
+  stored.set("draft", "Half a question");
+  calls.length = 0;
+  listeners.get("pageshow")?.({ persisted: false });
+  assert.deepEqual(calls, [], "a page that loads has drawn the drawer already");
+  listeners.get("pageshow")?.({ persisted: true });
+  // It stops following the turn it followed, lets go of the files it drew
+  // (the window keeps them), and draws the drawer closed, as the window has it.
+  assert.deepEqual(calls, [
+    "closeSource",
+    "setBusy false",
+    "log emptied",
+    "revoke blob:image",
+    "renderAttachments 0",
+    "setPages false",
+    "restoreImages",
+    "restoreQuotes",
+    "setOpen false",
+  ]);
+  const state = page();
+  assert.equal(state.threadId, "later");
+  assert.equal(state.loaded, false);
+  assert.deepEqual(state.engines, []);
+  assert.equal(state.threadEngine, null);
+  assert.equal(state.shownThread, null);
+  assert.deepEqual(state.pane, { node: env.log, messages: [] });
+  assert.deepEqual(state.attachments, []);
+  assert.equal(state.loads, 1, "a thread still loading is not drawn");
+  assert.equal(env.input.value, "Half a question");
+  assert.equal(env.titleEl.textContent, "New chat");
+  assert.equal(env.history.hidden, true);
+  assert.equal(stored.get("thread"), "later");
+  // Left open elsewhere, the drawer comes back open, on the window's chat.
+  stored.set("open", "1");
+  calls.length = 0;
+  listeners.get("pageshow")?.({ persisted: true });
+  assert.deepEqual(calls.slice(-3), ["setOpen true", "restoreView later", "start false"]);
 });
 
 test("views: a turn's steps open in the log, under its question, and stay with the thread", () => {
@@ -4242,10 +4413,7 @@ test("tabs: every view with the corner draws the strip first, hidden until there
   // The editor is not read, so it keeps no place of its own.
   assert.match(editLayout(editView()), /<nav class="tab-strip"[^>]* data-no-scroll-memory /);
   assert.doesNotMatch(layout(pageView()), /data-no-scroll-memory /);
-  for (const name of ["login", "update gate"]) {
-    const html = name === "login" ? loginLayout({ siteTitle: "KB", next: "/" } as LoginView) : updateGateLayout(gateView());
-    assert.doesNotMatch(html, /data-tabs/, name);
-  }
+  assert.doesNotMatch(updateGateLayout(gateView()), /data-tabs/);
 });
 
 test("tabs: only crescent's own window reopens what it had open", () => {
@@ -4323,7 +4491,7 @@ test("feedback #68: a page opened by a link to a section shows first at that sec
   // Opened by a link (or into a new tab) at a section, but not at a note,
   // which NOTES_SCRIPT opens where it is; Back, Forward and a reload keep the
   // browser's own restore.
-  assert.match(tabs, /const toSection = navType\(\) === "navigate" && location\.hash\.length > 1 && !\/\^#note-\/\.test\(location\.hash\);/);
+  assert.match(tabs, /const toSection = navType\(\) === "navigate" && location\.hash\.length > 1 && !\/\^#\(note-\|find=\)\/\.test\(location\.hash\);/);
   // Out of sight like a page put back where it was read, then taken to the
   // section the way the browser would take it: below the tab strip and the
   // heading's margin, both of which scrollIntoView honours.
@@ -4394,7 +4562,9 @@ function sidebarStateScript(html: string): string {
 
 /**
  * Runs the sidebar's state script against a stand-in document and storage,
- * starting from `stored`, and returns a click to send and what to look at.
+ * starting from `stored`, and returns a click to send, a pageshow to send
+ * (`persisted` when the page is put back from the back/forward cache), the
+ * storage, and what to look at.
  */
 function sidebarRig(stored: string | null) {
   const store = new Map<string, string>(stored === null ? [] : [["kb25.sidebar", stored]]);
@@ -4404,11 +4574,18 @@ function sidebarRig(stored: string | null) {
     documentElement: {
       classList: {
         add: (c: string) => void classes.add(c),
-        toggle: (c: string) => (classes.has(c) ? (classes.delete(c), false) : (classes.add(c), true)),
+        toggle: (c: string, force?: boolean) =>
+          (force ?? !classes.has(c)) ? (classes.add(c), true) : (classes.delete(c), false),
       },
     },
     addEventListener: (type: string, fn: (event: object) => void) => {
       if (type === "click") onClick = fn;
+    },
+  };
+  let onPageshow: ((event: { persisted: boolean }) => void) | null = null;
+  const window = {
+    addEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => {
+      if (type === "pageshow") onPageshow = fn;
     },
   };
   const localStorage = {
@@ -4416,14 +4593,15 @@ function sidebarRig(stored: string | null) {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   };
-  new Function("document", "localStorage", sidebarStateScript(layout(pageView())))(document, localStorage);
+  new Function("window", "document", "localStorage", sidebarStateScript(layout(pageView())))(window, document, localStorage);
   const click = (onToggle: boolean) => {
     let prevented = false;
     const target = { closest: (sel: string) => (onToggle && sel === "[data-sidebar-toggle]" ? {} : null) };
     onClick?.({ target, preventDefault: () => (prevented = true) });
     return prevented;
   };
-  return { click, hidden: () => classes.has("sidebar-hidden"), stored: () => store.get("kb25.sidebar") ?? null };
+  const pageshow = (persisted: boolean) => onPageshow?.({ persisted });
+  return { click, pageshow, store, hidden: () => classes.has("sidebar-hidden"), stored: () => store.get("kb25.sidebar") ?? null };
 }
 
 test("sidebar: hidden or shown by a button in its top row and one in the corner", () => {
@@ -4459,6 +4637,21 @@ test("sidebar: the choice is kept from page to page, before the page paints", ()
 
   const hidden = sidebarRig("hidden");
   assert.equal(hidden.hidden(), true, "a page opened after hiding it starts hidden");
+});
+
+test("feedback #129: a page Back puts back has the sidebar as it was left since, not as it was", () => {
+  const rig = sidebarRig(null);
+  assert.equal(rig.hidden(), false);
+  // Hidden on another page, then Back.
+  rig.store.set("kb25.sidebar", "hidden");
+  rig.pageshow(false);
+  assert.equal(rig.hidden(), false, "a page that loads has taken the choice already");
+  rig.pageshow(true);
+  assert.equal(rig.hidden(), true);
+  // Shown again elsewhere, and Back again.
+  rig.store.delete("kb25.sidebar");
+  rig.pageshow(true);
+  assert.equal(rig.hidden(), false);
 });
 
 test("sidebar: half a screen keeps it beside the page, and the page beside the chat once it is hidden", () => {

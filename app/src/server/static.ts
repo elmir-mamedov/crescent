@@ -32,7 +32,6 @@ export const PUBLIC_FILES = [
   "apple-touch-icon.png",
   "kb25.svg",
 ];
-export const PUBLIC_PATHS = new Set(PUBLIC_FILES.map((file) => `/${file}`));
 
 /** True when `child` resolves to `parent` itself or a path beneath it (no traversal). */
 function isInsideDir(parent: string, child: string): boolean {

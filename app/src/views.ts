@@ -35,8 +35,7 @@ export {
 } from "./views/dashboards.js";
 export { galleryLayout, type GalleryView } from "./views/gallery.js";
 export { spacesLayout, type SpacesView } from "./views/spaces.js";
-export { loginLayout, type LoginView } from "./views/login.js";
 export { updateGateLayout, type UpdateGateView } from "./views/update-gate.js";
 export { DIAGRAM_MODEL } from "./views/diagrams.js";
-export { FIND_MODEL } from "./views/find.js";
+export { FIND_MODEL, findHash } from "./views/find.js";
 export { TAB_MODEL } from "./views/tabs.js";

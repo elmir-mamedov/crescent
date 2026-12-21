@@ -15,17 +15,22 @@
  * a Windows `claude.cmd` has to go through cmd.exe, which mangles JSON.
  */
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   checkProgram,
   findProgram,
   isEffortName,
   isModelName,
+  isPlainFolder,
+  isSessionId,
   programCandidates,
+  removePlain,
   runQuiet,
   runToEnd,
   startProcessTurn,
   type AgentEvent,
+  type TurnUsage,
   type AgentStatus,
   type AssistantBlock,
   type Engine,
@@ -282,7 +287,10 @@ export function claudeReader(): (line: string) => AgentEvent[] {
 function wholeEvent(raw: Json): AgentEvent[] {
   switch (raw.type) {
     case "system": {
-      if (raw.subtype === "init") return [{ type: "init", sessionId: String(raw.session_id ?? "") }];
+      if (raw.subtype === "init") {
+        const model = plainWord(raw.model);
+        return [{ type: "init", sessionId: String(raw.session_id ?? ""), ...(model && { model }) }];
+      }
       if (raw.subtype === "api_retry") {
         return [
           {
@@ -321,11 +329,70 @@ function wholeEvent(raw: Json): AgentEvent[] {
     case "result": {
       const isError = raw.is_error === true;
       const text = typeof raw.result === "string" ? raw.result : "";
-      return [{ type: "result", isError, text: isError && !text ? `Claude Code reported ${String(raw.subtype ?? "an error")}.` : text }];
+      const usage = claudeUsage(raw);
+      if (!isError) return [{ type: "result", isError, text, ...(usage && { usage }) }];
+      const failure = claudeFailure(raw);
+      return [
+        {
+          type: "result",
+          isError,
+          text: text || `Claude Code reported ${String(raw.subtype ?? "an error")}.`,
+          ...(failure && { failure }),
+          ...(usage && { usage }),
+        },
+      ];
     }
     default:
       return [];
   }
+}
+
+/**
+ * What kind of failure a result reports, from its fixed fields and not its
+ * text: the API's error and status (`authentication_error (401)`), else why
+ * the turn ended (`error_max_turns`).
+ */
+function claudeFailure(raw: Json): string | undefined {
+  const type = plainWord(raw.api_error_type);
+  const status = typeof raw.api_error_status === "number" ? raw.api_error_status : undefined;
+  if (type || status) return [type ?? "API error", status && `(${status})`].filter(Boolean).join(" ");
+  const subtype = plainWord(raw.subtype);
+  if (subtype && subtype !== "success") return subtype;
+  const reason = plainWord(raw.terminal_reason);
+  return reason && reason !== "completed" ? reason : undefined;
+}
+
+/**
+ * What a turn used: its model calls and cost, and its tokens summed over
+ * every model it used (`modelUsage`, which counts a side call to a smaller
+ * model too), else the main model's (`usage`).
+ */
+function claudeUsage(raw: Json): TurnUsage | undefined {
+  const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined);
+  const usage: TurnUsage = {};
+  const calls = count(raw.num_turns);
+  if (calls !== undefined) usage.modelCalls = calls;
+  const byModel = raw.modelUsage && typeof raw.modelUsage === "object" ? Object.values(raw.modelUsage as Json) : [];
+  const models = byModel.filter((m): m is Json => !!m && typeof m === "object");
+  const main = (raw.usage && typeof raw.usage === "object" ? raw.usage : null) as Json | null;
+  const sum = (field: string) => models.reduce((n, m) => n + (count(m[field]) ?? 0), 0);
+  if (models.length) {
+    usage.cachedTokens = sum("cacheReadInputTokens");
+    usage.inputTokens = sum("inputTokens") + usage.cachedTokens + sum("cacheCreationInputTokens");
+    usage.outputTokens = sum("outputTokens");
+  } else if (main) {
+    usage.cachedTokens = count(main.cache_read_input_tokens) ?? 0;
+    usage.inputTokens = (count(main.input_tokens) ?? 0) + usage.cachedTokens + (count(main.cache_creation_input_tokens) ?? 0);
+    usage.outputTokens = count(main.output_tokens) ?? 0;
+  }
+  const cost = count(raw.total_cost_usd);
+  if (cost !== undefined) usage.costUsd = cost;
+  return Object.keys(usage).length ? usage : undefined;
+}
+
+/** A value fit for the log as it is: a short string of word characters, dots, dashes and brackets (`claude-opus-5-5[1m]`). */
+function plainWord(value: unknown): string | undefined {
+  return typeof value === "string" && /^[\w.\[\]-]{1,60}$/.test(value) ? value : undefined;
 }
 
 function messageContent(raw: Json): Json[] {
@@ -451,6 +518,59 @@ export function startTurn(options: TurnOptions): Turn {
   });
 }
 
+/**
+ * Claude Code's own folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`. A relative
+ * one is taken from `cwd`, where a turn runs, as Claude Code takes it.
+ */
+export function claudeConfigDir(cwd: string, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
+  return path.resolve(cwd, env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"));
+}
+
+/**
+ * The folder under `<config dir>/projects` that Claude Code keeps the
+ * sessions run from working folder `cwd` in (2.1.302): its path with every
+ * character but a letter or digit turned into `-`.
+ */
+export function projectFolderName(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9]/g, "-");
+}
+
+/**
+ * `fsPath` with its links resolved, as far as it still exists: the real path
+ * of its nearest folder that does, then the rest as given. The system may
+ * have cleared a turn's folder from its temporary files since.
+ */
+async function realPathSoFar(fsPath: string): Promise<string> {
+  try {
+    return await fs.realpath(fsPath);
+  } catch {
+    const parent = path.dirname(fsPath);
+    return parent === fsPath ? fsPath : path.join(await realPathSoFar(parent), path.basename(fsPath));
+  }
+}
+
+/**
+ * Delete Claude Code's logs of sessions `ids`, run from working folder `cwd`:
+ * in the project folder named after `cwd`, each `<id>.jsonl`, and the `<id>/`
+ * folder beside it, where a fetch saves what it got. Claude Code names that
+ * folder after the real path, `/private/var/folders/…` for macOS's temporary
+ * folder, so the path as given is tried as well.
+ */
+export async function forgetClaudeSessions(ids: readonly string[], cwd: string, configDir: string): Promise<void> {
+  const sessions = ids.filter(isSessionId);
+  const projects = path.join(configDir, "projects");
+  if (sessions.length === 0 || !(await isPlainFolder(projects))) return;
+  const folders = new Set([projectFolderName(await realPathSoFar(cwd)), projectFolderName(cwd)]);
+  for (const name of folders) {
+    const folder = path.join(projects, name);
+    if (!(await isPlainFolder(folder))) continue;
+    for (const id of sessions) {
+      await removePlain(path.join(folder, `${id}.jsonl`));
+      await removePlain(path.join(folder, id));
+    }
+  }
+}
+
 export const claudeEngine: Engine = {
   id: "claude",
   name: "Claude Code",
@@ -492,4 +612,8 @@ export const claudeEngine: Engine = {
   // `claude -p --input-format stream-json` takes a document block (#57).
   readsDocuments: true,
   lostSession: (stderr) => /no conversation found/i.test(stderr),
+  async forget(ids, dir, env = process.env) {
+    const cwd = path.join(dir, "claude");
+    await forgetClaudeSessions(ids, cwd, claudeConfigDir(cwd, env)).catch(() => {});
+  },
 };

@@ -135,6 +135,52 @@ test("feedback #34: read_me comes before every other tool, which refuses without
   }
 });
 
+test("feedback #118: a tool call that is refused is logged by tool, caller and reason, never its arguments", async () => {
+  const kb = await makeTempKb();
+  const client = new Client({ name: "mcp.test", version: "0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["--import", "tsx", path.join(import.meta.dirname, "mcp.ts")],
+    cwd: path.join(import.meta.dirname, ".."),
+    env: { KB_DIR: kb.dir, XDG_CONFIG_HOME: kb.dir },
+    // A checkout's server logs on stderr, an installed one's in kb25.log.
+    stderr: "pipe",
+  });
+  let stderr = "";
+  transport.stderr?.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+  const exited = new Promise((resolve) => transport.stderr?.on("end", resolve));
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
+  try {
+    await client.connect(transport);
+    // Refused by the SDK, before any tool runs: no token, and an argument of the wrong kind.
+    await call("kb_get_page", { slug: "private-plans" });
+    const token = readMeToken({ text: (await call("read_me", {})).content[0].text });
+    await call("kb_get_page", { slug: 42, i_have_seen_read_me: token });
+    // Refused by crescent: an old token, and a page that isn't there.
+    await call("kb_get_page", { slug: "private-plans", i_have_seen_read_me: "old" });
+    assert.equal((await call("kb_get_page", { slug: "private-plans", i_have_seen_read_me: token })).isError, true);
+    // A call that works writes nothing.
+    assert.equal((await call("kb_list_spaces", { i_have_seen_read_me: token })).isError, undefined);
+  } finally {
+    await client.close();
+    await exited;
+    await kb.cleanup();
+  }
+
+  const lines = stderr.split("\n").filter((line) => / (WARN|ERROR) /.test(line));
+  assert.deepEqual(
+    lines.map((line) => line.replace(/^\S+ /, "")),
+    [
+      "WARN mcp checkout a call to kb_get_page from mcp.test was refused: no read_me token",
+      "WARN mcp checkout a call to kb_get_page from mcp.test was refused: arguments the tool doesn't take",
+      "WARN mcp checkout a call to kb_get_page from mcp.test was refused: an old read_me token",
+      "WARN mcp checkout a call to kb_get_page from mcp.test was refused: page not found",
+    ]
+  );
+  assert.doesNotMatch(stderr, /private-plans/);
+});
+
 test("a chat thread keeps its read_me token across turns, until the guide changes", async () => {
   const { threadReadMeToken } = await import("./read-me.js");
   assert.equal(threadReadMeToken("thread-a"), threadReadMeToken("thread-a"));
@@ -316,7 +362,101 @@ test("feedback #76: a page write puts its math into $…$ and refuses math that 
   }
 });
 
-test("the pages an MCP server writes count toward the usage statistics, as the chat's when the chat started it", async () => {
+test("feedback #135: the archive is out of the everyday tools' sight, and has tools of its own", async () => {
+  const kb = await makeTempKb();
+  const client = new Client({ name: "mcp.test", version: "0" });
+  const README = "archive-read-me";
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = (await client.callTool({ name, arguments: { ...args, i_have_seen_read_me: README } })) as {
+      isError?: boolean;
+      content: { type: string; text: string }[];
+    };
+    return { isError: !!result.isError, text: result.content[0]?.text ?? "" };
+  };
+  const json = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await call(name, args);
+    assert.equal(result.isError, false, `${name}: ${result.text}`);
+    return JSON.parse(result.text);
+  };
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", "tsx", path.join(import.meta.dirname, "mcp.ts")],
+        cwd: path.join(import.meta.dirname, ".."),
+        env: {
+          KB_DIR: kb.dir,
+          XDG_CONFIG_HOME: kb.dir,
+          HOME: kb.dir,
+          PATH: process.env.PATH ?? "",
+          GIT_AUTHOR_NAME: "KB25 Test",
+          GIT_AUTHOR_EMAIL: "test@kb25.local",
+          GIT_COMMITTER_NAME: "KB25 Test",
+          GIT_COMMITTER_EMAIL: "test@kb25.local",
+          KB25_READ_ME_TOKEN: README,
+          ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }),
+        },
+        stderr: "ignore",
+      })
+    );
+    await json("kb_create_space", { title: "Docs" });
+    const old = await json("kb_create_page", { parent: "docs", title: "Old", body: "The retired design, zebra.\n" });
+    await json("kb_create_page", { parent: "docs", title: "Current", body: `Replaces [[id:${old.id}]]. Zebra.\n` });
+    await json("kb_archive_page", { slug: "docs/old" });
+
+    // No everyday tool can be asked to widen into the archive.
+    const { tools } = await client.listTools();
+    for (const name of ["kb_list_spaces", "kb_list_pages", "kb_search", "kb_list_notes", "kb_get_page"]) {
+      const tool = tools.find((t) => t.name === name);
+      assert.ok(tool, name);
+      assert.ok(!("filter" in (tool.inputSchema.properties ?? {})), `${name} still takes a filter`);
+    }
+    const listed = await json("kb_list_pages", { space: "docs" });
+    assert.deepEqual(listed.pages.map((page: { slug: string }) => page.slug), ["docs/current"]);
+    assert.ok(!("archived" in listed.pages[0]));
+    const found = await json("kb_search", { query: "zebra" });
+    assert.deepEqual(found.matches.map((match: { slug: string }) => match.slug), ["docs/current"]);
+
+    // A link into the archive says so, and leads nowhere from here.
+    const current = await json("kb_get_page", { slug: "docs/current" });
+    assert.deepEqual(current.archivedLinks, [{ slug: "docs/old", title: "Old" }]);
+    for (const format of ["parsed", "raw"]) {
+      const refused = await call("kb_get_page", { slug: "docs/old", format });
+      assert.equal(refused.isError, true);
+      assert.match(refused.text, /^Not read: docs\/old is in the archive\./);
+      assert.match(refused.text, /read_me's `archive` module and read it with kb_get_archived_page/);
+    }
+    await assert.rejects(client.readResource({ uri: "kb://page/docs/old" }), /in the archive/);
+
+    // The archive's own tools reach it, and only it.
+    const archive = await json("kb_list_archive", { space: "docs" });
+    assert.deepEqual(
+      archive.pages.map((page: { slug: string; archived?: boolean }) => [page.slug, page.archived]),
+      [["docs/old", true]]
+    );
+    const archivedHits = await json("kb_search_archive", { query: "zebra" });
+    assert.deepEqual(archivedHits.matches.map((match: { slug: string }) => match.slug), ["docs/old"]);
+    const page = await json("kb_get_archived_page", { slug: "docs/old" });
+    assert.match(page.body, /The retired design/);
+    assert.ok(!("archivedLinks" in page));
+    const live = await call("kb_get_archived_page", { slug: "docs/current" });
+    assert.equal(live.isError, true);
+    assert.match(live.text, /^docs\/current is not in the archive: read it with kb_get_page\./);
+
+    // read_me says when that is, in the core and in a module of its own.
+    const first = (await client.callTool({ name: "read_me", arguments: {} })) as { content: { text: string }[] };
+    const core = first.content[0].text;
+    assert.match(core, /## The archive[\s\S]*never to widen a search that came up short/);
+    const module = (await call("read_me", { modules: ["archive"] })).text;
+    assert.match(module, /# Module: archive/);
+    assert.match(module, /kb_get_archived_page reads a page in it/);
+  } finally {
+    await client.close();
+    await kb.cleanup();
+  }
+});
+
+test("the pages an MCP server writes count toward the usage statistics, as the chat's when the chat started it, and so do its refusals", async () => {
   const kb = await makeTempKb();
   // A person who said yes to statistics, in a checkout that has somewhere to send them.
   await fs.mkdir(path.join(kb.dir, ".kb25"), { recursive: true });
@@ -351,6 +491,7 @@ test("the pages an MCP server writes count toward the usage statistics, as the c
         client.callTool({ name, arguments: { ...args, i_have_seen_read_me: README } }) as Promise<{ isError?: boolean }>;
       if (!via) assert.ok(!(await call("kb_create_space", { title: "Notes" })).isError);
       assert.ok(!(await call("kb_create_page", { parent: "notes", title, body: "Text.\n" })).isError);
+      if (!via) assert.ok((await call("kb_get_page", { slug: "notes/nowhere" })).isError);
     } finally {
       await client.close();
     }
@@ -364,7 +505,7 @@ test("the pages an MCP server writes count toward the usage statistics, as the c
     const text = (await Promise.all(files.map((file) => fs.readFile(path.join(days, file), "utf8")))).join("");
     assert.deepEqual(
       text.trim().split("\n").map((line) => line.split(" ")[0]),
-      ["mcp", "chat"]
+      ["mcp", "mcpRefused", "chat"]
     );
   } finally {
     await kb.cleanup();

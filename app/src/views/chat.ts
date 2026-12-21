@@ -18,7 +18,8 @@ export const CHAT_BUTTON = `<button type="button" class="chat-button" data-chat-
  * viewed, sent with each message so "this page" means something to Claude.
  * The drawer starts hidden; CHAT_SCRIPT opens it before first paint when it
  * was open on the last page, showing what it showed there, so moving between
- * pages neither makes it jump nor blanks it while the server answers.
+ * pages neither makes it jump nor blanks it while the server answers. A page
+ * Back or Forward puts back gets the same, not the drawer it was left with.
  * Images and PDFs go with a message from the paperclip under the box, or
  * dropped anywhere on the drawer; passages of a page, from "Add to chat" on
  * a selection of it.
@@ -88,6 +89,15 @@ export function chatDrawer(slug: string): string {
  * what its drawer shows as it goes (keepView), the next one draws that before
  * its first paint (restoreView), and the thread as the server has it then
  * takes its place in one step (settle), changing only what has changed.
+ *
+ * The chat belongs to the window, not to a page: what the drawer shows is
+ * drawn from what the window keeps (show), and a page holds nothing of it the
+ * window does not have too. A page that Back or Forward puts back from the
+ * back/forward cache has its drawer as it was when the page was left, so it
+ * forgets that (forget) and is drawn again, the way a page that has just
+ * loaded is (feedback #129). Anything new the drawer keeps goes in the
+ * window's storage, read in show, and anything new a page holds of the chat
+ * goes back to how a fresh page has it in forget.
  *
  * An attached image is sent as it is, for the agent to put on a page, along
  * with a smaller JPEG drawn from it here, which is what the model is shown:
@@ -1404,8 +1414,50 @@ export const CHAT_SCRIPT = `
       }
       return row;
     });
-    history.replaceChildren(...(rows.length ? rows : [el("p", "chat-empty", "No earlier chats.")]));
+    if (!rows.length) rows.push(el("p", "chat-empty", "No earlier chats."));
+    const deletable = threads.filter((thread) => !thread.running).length;
+    if (deletable > 1) rows.push(deleteAllFoot(deletable, deletable < threads.length));
+    history.replaceChildren(...rows);
     history.hidden = false;
+  }
+
+  // The foot of Earlier chats: Delete all, which asks first, in its place.
+  function deleteAllFoot(count, keepsRunning) {
+    const foot = el("div", "chat-history-foot");
+    const ask = el("button", "chat-history-delete-all", "Delete all chats");
+    ask.type = "button";
+    ask.addEventListener("click", () => {
+      const question = el(
+        "p",
+        "chat-history-confirm",
+        "Delete all " + count + " chats? This can't be undone." + (keepsRunning ? " A chat still answering is kept." : "")
+      );
+      const cancel = el("button", "button secondary", "Cancel");
+      cancel.type = "button";
+      cancel.addEventListener("click", () => {
+        foot.replaceChildren(ask);
+        ask.focus();
+      });
+      const confirm = el("button", "button danger", "Delete all");
+      confirm.type = "button";
+      confirm.addEventListener("click", async () => {
+        cancel.disabled = confirm.disabled = true;
+        await fetch("/_chat/threads/delete-all", { method: "POST" }).catch(() => {});
+        // The open chat went too, unless it was still answering.
+        if (threadId && !(await getJson("/_chat/threads/" + threadId))) {
+          threadId = null;
+          session.set("thread", null);
+          await loadThread();
+        }
+        showHistory();
+      });
+      const actions = el("div", "chat-history-confirm-actions");
+      actions.append(cancel, confirm);
+      foot.replaceChildren(question, actions);
+      cancel.focus();
+    });
+    foot.append(ask);
+    return foot;
   }
 
   $("[data-chat-history-open]").addEventListener("click", () => {
@@ -1445,16 +1497,58 @@ export const CHAT_SCRIPT = `
 
   window.addEventListener("pagehide", keepView);
 
-  setPages(saved.get("pages") === "1");
-  input.value = session.get("draft") || "";
-  restoreImages();
-  restoreQuotes();
+  // What this page drew of the chat, and was doing with it, gone: the drawer
+  // as its markup has it, the thread the window has open, and no turn
+  // followed, for show to draw again. What the window keeps is left as it is.
+  function forget() {
+    // A thread still loading is not drawn.
+    loads += 1;
+    closeSource();
+    setBusy(false);
+    loaded = false;
+    engines = [];
+    threadId = session.get("thread");
+    threadEngine = null;
+    shownThread = null;
+    pane = { node: log, messages: [] };
+    log.replaceChildren();
+    titleEl.textContent = "New chat";
+    engineLabel.hidden = enginePicker.hidden = runRow.hidden = true;
+    history.hidden = setup.hidden = true;
+    form.hidden = log.hidden = false;
+    // In memory only: the files themselves stay in the window's store.
+    for (const item of attachments) if (item.url) URL.revokeObjectURL(item.url);
+    attachments = [];
+    renderAttachments();
+  }
+
+  // Draw the drawer from the chat as the window keeps it: open or closed, on
+  // the thread it has open, with the message being written and Write to KB.
   // Before first paint, so a drawer that was open on the last page is simply
   // there, as that page left it.
-  if (session.get("open") === "1") {
-    setOpen(true);
-    restoreView();
-    start(false);
+  function show() {
+    setPages(saved.get("pages") === "1");
+    input.value = session.get("draft") || "";
+    restoreImages();
+    restoreQuotes();
+    if (session.get("open") === "1") {
+      setOpen(true);
+      restoreView();
+      start(false);
+    } else setOpen(false);
   }
+
+  // Put back from the back/forward cache, the page shows its drawer as it
+  // was when the page was left, though the chat has gone on since, on other
+  // pages: the drawer closed there came back open (feedback #129), and so
+  // could an earlier chat, or a message since sent. So the page forgets it,
+  // and draws the window's chat as a page that has just loaded does.
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    forget();
+    show();
+  });
+
+  show();
 })();
 `;

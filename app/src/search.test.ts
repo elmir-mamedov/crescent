@@ -148,6 +148,44 @@ test("excerptFor keeps a partial word when no space comes before the match", () 
   assert.equal(excerpt, `...${"x".repeat(10)}bridge`);
 });
 
+test("feedback #145: excerptFor opens on the query whole, not on a stray term before it", () => {
+  const body =
+    "Measure both along the same axis, and they always come out opposite. " +
+    "filler ".repeat(30) +
+    "Experiments find the quantum value, which rules out local hidden variables: see Bell tests.";
+  const excerpt = excerptFor("rules out local hidden variables", body, undefined, 24);
+  assert.match(excerpt, /rules out local hidden variables/);
+  assert.doesNotMatch(excerpt, /come out opposite/);
+  assert.ok(excerpt.indexOf("rules") <= 3 + 24, excerpt);
+});
+
+test("feedback #145: excerptFor opens where most of the query's terms are close together", () => {
+  // Never side by side, but all three in one sentence, after a stray one and
+  // before another.
+  const body =
+    "The hidden cost came first. " +
+    "filler ".repeat(30) +
+    "Bell ruled out any local theory whose variables stay hidden. " +
+    "filler ".repeat(30) +
+    "Local clocks.";
+  assert.match(excerptFor("local hidden variables", body, undefined, 0), /^\.\.\.local theory whose variables stay hidden\./);
+
+  // A stray term close before them doesn't pull the excerpt's start back.
+  const near = "Nothing hidden here, said the note. Bell ruled out any local theory whose variables stay hidden.";
+  assert.match(excerptFor("local hidden variables", near, undefined, 0), /^\.\.\.local theory/);
+
+  // Of two places holding as many terms, the one where they sit closer.
+  const two = `Local and hidden, ${"filler ".repeat(8)}they said. ${"filler ".repeat(30)}A hidden local one.`;
+  assert.match(excerptFor("local hidden", two, undefined, 0), /^\.\.\.hidden local one\.$/);
+});
+
+test("excerptFor opens on the first term when no two of them meet", () => {
+  const body = `Something alpha here. ${"filler ".repeat(40)}And beta there.`;
+  assert.match(excerptFor("beta alpha", body, undefined, 0), /^\.\.\.alpha here\./);
+  // A term repeated in the query counts once.
+  assert.match(excerptFor("alpha alpha", body, undefined, 0), /^\.\.\.alpha here\./);
+});
+
 /** A space plus a couple of pages, enough to exercise scoping and filters. */
 async function seed(dir: string): Promise<Content> {
   const content = new Content(dir);
@@ -251,6 +289,24 @@ test("searchPages honours the archive filter", async () => {
       ["docs/deploy-runbook"]
     );
     assert.equal(all[0].archived, true);
+  } finally {
+    await kb.cleanup();
+  }
+});
+
+test("an archived search covers the archive: not the live page above it, but a live one inside it", async () => {
+  const kb: TempKb = await makeTempKb();
+  try {
+    const content = await seed(kb.dir);
+    await content.createPage("docs", "Deploy guide", "# Deploy guide\n");
+    await content.createPage("docs/deploy-guide", "Deploy v1", "# Deploy v1\n");
+    await content.updateArchive("docs/deploy-guide/deploy-v1", true);
+    await content.createFolder("docs", "Old");
+    await content.updateArchive("docs/old", true);
+    await content.createPage("docs/old", "Deploy notes", "# Deploy notes\n");
+
+    const hits = await searchPages(content, "deploy", { filter: "archived" });
+    assert.deepEqual(hits.map((h) => h.slug).sort(), ["docs/deploy-guide/deploy-v1", "docs/old/deploy-notes"]);
   } finally {
     await kb.cleanup();
   }
@@ -385,6 +441,25 @@ test("a match above the first heading, or on the title alone, reports no section
 
     const titleOnly = await searchPages(content, "widgets", { space: "docs" });
     assert.equal(titleOnly[0].section, undefined);
+  } finally {
+    await kb.cleanup();
+  }
+});
+
+test("feedback #145: a match's section is the one its excerpt is from, not a stray term's", async () => {
+  const kb: TempKb = await makeTempKb();
+  try {
+    const content = await seed(kb.dir);
+    // The phrase also runs across a line break in the source.
+    await content.createPage(
+      "docs",
+      "Entanglement",
+      "## A Bell state\n\nThey always come out opposite.\n\n## Bell inequality\n\nThe quantum value rules out\nlocal hidden variables.\n"
+    );
+
+    const [hit] = await searchPages(content, "rules out local hidden variables", { space: "docs" });
+    assert.deepEqual(hit.section, { anchor: "bell-inequality", text: "Bell inequality" });
+    assert.match(hit.excerpt, /rules out local hidden variables/);
   } finally {
     await kb.cleanup();
   }

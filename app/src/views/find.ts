@@ -16,6 +16,17 @@ export const FIND_BAR = `<div class="find-bar" data-find role="search" aria-labe
 </div>`;
 
 /**
+ * The end of a link that opens a page at the first match of `query`, found and
+ * highlighted as if it had been typed into the find bar: how a sidebar search
+ * result opens its page. A fragment rather than a query parameter, so the page
+ * keeps its one address (a tab is its path and query) and the server never
+ * sees what was searched for. FIND_SCRIPT takes it off the address once read.
+ */
+export function findHash(query: string): string {
+  return `#find=${encodeURIComponent(query.trim())}`;
+}
+
+/**
  * How find on the page (FIND_SCRIPT) compares text, as plain functions of
  * strings with no DOM in them, so that views.test.ts can run them.
  *
@@ -171,7 +182,7 @@ ${FIND_MODEL}
     return bar.hidden ? 0 : bar.getBoundingClientRect().bottom + 8;
   }
 
-  function search(keepPlace, reveal) {
+  function search(keepPlace, reveal, fromTop) {
     const query = findQuery(input.value);
     const anchor = keepPlace && current >= 0 ? matches[current] : null;
     matches = [];
@@ -201,7 +212,7 @@ ${FIND_MODEL}
           all.add(range);
         }
       }
-      if (matches.length) current = startAt(anchor);
+      if (matches.length) current = fromTop ? firstInText() : startAt(anchor);
     }
     show(reveal);
   }
@@ -212,8 +223,12 @@ ${FIND_MODEL}
   // comes after the text in the page, but "next" means the text: past its last
   // match, finding wraps to its first, and only a reader already in the rail,
   // or a query with nothing else to find, stays there.
+  function firstInText() {
+    return Math.max(0, matches.findIndex((match) => !match.rail));
+  }
+
   function startAt(anchor) {
-    const first = Math.max(0, matches.findIndex((match) => !match.rail));
+    const first = firstInText();
     if (anchor) {
       for (let i = 0; i < matches.length; i++) {
         if (matches[i].rail && !anchor.rail) break;
@@ -405,5 +420,61 @@ ${FIND_MODEL}
   window.addEventListener("resize", refresh);
 
   window.kb25Find = (action) => (action === "next" ? step(1) : action === "previous" ? step(-1) : open());
+
+  // A search result opens its page at #find=<what was searched for> (findHash):
+  // the bar opens with it, on its first match in the text, wherever the page
+  // was last read. The sidebar matches a page holding every word anywhere, so
+  // when the words are not side by side here, it finds the first of them that
+  // is. The fragment comes off the address at once, so a reload or a copied
+  // link is the page itself. On a hash change too: a result for the page
+  // already open changes only that (TABS_SCRIPT).
+  function fromSearch() {
+    if (!/^#find=/.test(location.hash)) return;
+    let wanted = "";
+    try {
+      wanted = decodeURIComponent(location.hash.slice(6)).trim();
+    } catch (e) {}
+    history.replaceState(history.state, "", location.pathname + location.search);
+    if (!wanted) return;
+    const go = () => {
+      bar.hidden = false;
+      root.classList.add("has-find");
+      const tries = [wanted].concat(wanted.split(/\\s+/).filter((word) => word && word !== wanted));
+      for (const tried of tries) {
+        input.value = tried;
+        search(false, false, true);
+        if (matches.length) break;
+      }
+      if (!matches.length) input.value = wanted;
+      remember();
+      show(true);
+      input.focus({ preventScroll: true });
+      input.select();
+      // A diagram or an image drawn after this moves the match: put it back in
+      // view once, unless the reader has moved on by then.
+      let moved = false;
+      const stop = () => (moved = true);
+      for (const type of ["wheel", "touchstart", "keydown", "mousedown"]) {
+        window.addEventListener(type, stop, { capture: true, once: true, passive: true });
+      }
+      window.setTimeout(() => {
+        if (!moved && !bar.hidden && current >= 0) bringIntoView(matches[current]);
+      }, 600);
+    };
+    // Once the page has laid out its images, or after a moment if one is slow.
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      go();
+    };
+    if (document.readyState === "complete") start();
+    else {
+      window.addEventListener("load", start, { once: true });
+      window.setTimeout(start, 1500);
+    }
+  }
+  fromSearch();
+  window.addEventListener("hashchange", fromSearch);
 })();
 `;
