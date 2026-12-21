@@ -236,10 +236,10 @@ export function codexReader(): (line: string) => AgentEvent[] {
         return [...reply(), { type: "result", isError: false, text: "" }];
       case "turn.failed": {
         const error = (raw.error && typeof raw.error === "object" ? raw.error : {}) as Json;
-        return [
-          ...reply(),
-          { type: "result", isError: true, text: typeof error.message === "string" ? error.message : "Codex reported an error." },
-        ];
+        const text = typeof error.message === "string" ? error.message : "Codex reported an error.";
+        // Codex gives a message alone; the HTTP status in it is the one part fit for the log.
+        const status = /\bstatus:? ([45]\d\d)\b/i.exec(text)?.[1];
+        return [...reply(), { type: "result", isError: true, text, ...(status && { failure: `status ${status}` }) }];
       }
       case "error":
         // Reconnecting and the like; a fatal one is followed by turn.failed.

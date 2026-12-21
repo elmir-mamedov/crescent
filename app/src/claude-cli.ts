@@ -325,11 +325,31 @@ function wholeEvent(raw: Json): AgentEvent[] {
     case "result": {
       const isError = raw.is_error === true;
       const text = typeof raw.result === "string" ? raw.result : "";
-      return [{ type: "result", isError, text: isError && !text ? `Claude Code reported ${String(raw.subtype ?? "an error")}.` : text }];
+      if (!isError) return [{ type: "result", isError, text }];
+      const failure = claudeFailure(raw);
+      return [
+        { type: "result", isError, text: text || `Claude Code reported ${String(raw.subtype ?? "an error")}.`, ...(failure && { failure }) },
+      ];
     }
     default:
       return [];
   }
+}
+
+/**
+ * What kind of failure a result reports, from its fixed fields and not its
+ * text: the API's error and status (`authentication_error (401)`), else why
+ * the turn ended (`error_max_turns`).
+ */
+function claudeFailure(raw: Json): string | undefined {
+  const word = (value: unknown) => (typeof value === "string" && /^[\w.-]{1,40}$/.test(value) ? value : undefined);
+  const type = word(raw.api_error_type);
+  const status = typeof raw.api_error_status === "number" ? raw.api_error_status : undefined;
+  if (type || status) return [type ?? "API error", status && `(${status})`].filter(Boolean).join(" ");
+  const subtype = word(raw.subtype);
+  if (subtype && subtype !== "success") return subtype;
+  const reason = word(raw.terminal_reason);
+  return reason && reason !== "completed" ? reason : undefined;
 }
 
 function messageContent(raw: Json): Json[] {

@@ -370,7 +370,33 @@ test("a retry becomes a notice for the activity line", () => {
 
 test("a failed result with no text says what kind of failure it was", () => {
   const line = JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true, session_id: "s-1" });
-  assert.deepEqual(read(line), [{ type: "result", isError: true, text: "Claude Code reported error_max_turns." }]);
+  assert.deepEqual(read(line), [
+    { type: "result", isError: true, text: "Claude Code reported error_max_turns.", failure: "error_max_turns" },
+  ]);
+});
+
+test("feedback #118: a failed result names its kind from the API's error, for the log", () => {
+  // As Claude Code 2.1 reports a model it can't use: subtype success, the API's error beside it.
+  const line = JSON.stringify({
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    terminal_reason: "api_error",
+    api_error_status: 404,
+    api_error_type: "not_found_error",
+    result: "There's an issue with the selected model (no-such-model).",
+  });
+  assert.deepEqual(read(line), [
+    {
+      type: "result",
+      isError: true,
+      text: "There's an issue with the selected model (no-such-model).",
+      failure: "not_found_error (404)",
+    },
+  ]);
+  // A field that isn't a plain word is left out rather than logged.
+  const odd = JSON.stringify({ type: "result", subtype: "success", is_error: true, terminal_reason: "a sentence, with spaces", result: "x" });
+  assert.deepEqual(read(odd), [{ type: "result", isError: true, text: "x" }]);
 });
 
 test("a turn writes the prompt to stdin and streams the events it prints", async () => {

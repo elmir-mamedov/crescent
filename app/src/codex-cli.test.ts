@@ -87,6 +87,10 @@ test("a failed tool call and a failed turn say so", () => {
   assert.deepEqual(read(['{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit."}}']), [
     { type: "result", isError: true, text: "You've hit your usage limit." },
   ]);
+  // The HTTP status is the one part of the message the log takes (feedback #118).
+  assert.deepEqual(read(['{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: Missing bearer"}}']), [
+    { type: "result", isError: true, text: "unexpected status 401 Unauthorized: Missing bearer", failure: "status 401" },
+  ]);
   assert.deepEqual(read(['{"type":"error","message":"Reconnecting... 1/5"}']), [
     { type: "notice", text: "Codex: Reconnecting... 1/5" },
   ]);

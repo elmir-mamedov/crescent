@@ -46,7 +46,12 @@ export type AgentEvent =
   | { type: "tool_result"; toolUseId: string; isError: boolean; text: string }
   /** Something worth showing on the activity line that is not a tool call. */
   | { type: "notice"; text: string }
-  | { type: "result"; isError: boolean; text: string };
+  /**
+   * The turn's end. A failed one may say what kind of failure it was, in the
+   * engine's own fixed terms (`authentication_error (401)`), for the log,
+   * which never quotes `text`.
+   */
+  | { type: "result"; isError: boolean; text: string; failure?: string };
 
 /**
  * A tool call is named the way Claude Code names it — `mcp__kb25__<tool>`,
