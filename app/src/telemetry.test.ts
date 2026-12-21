@@ -15,11 +15,13 @@ import { makeVisits } from "./visits.js";
 import {
   DEFAULT_TELEMETRY_URL,
   MEANINGS,
+  makeFailureCounter,
   makePageCounter,
   makeTelemetry,
   pageRange,
   telemetryLocation,
   utcPeriods,
+  type Failure,
   type PageEvent,
   type TelemetryOptions,
   type TelemetryReport,
@@ -59,11 +61,15 @@ async function setup(fetchImpl: typeof fetch, overrides: Partial<TelemetryOption
     log: { info() {}, warn: (m) => warnings.push(m), error() {} },
     ...overrides,
   });
-  const counter = makePageCounter({ file, url: "url" in overrides ? overrides.url! : URL, now: () => clock.at });
+  const counted = { file, url: "url" in overrides ? overrides.url! : URL, now: () => clock.at };
+  const counter = makePageCounter(counted);
   /** Count each of `slugs` as `event`. */
   const count = (event: PageEvent, ...slugs: string[]) => slugs.forEach((slug) => counter.count(event, slug));
+  const failures = makeFailureCounter(counted);
+  /** Count `failure` `times` times. */
+  const fail = (failure: Failure, times = 1) => Array.from({ length: times }, () => failures.count(failure));
   const daysDir = path.join(tmp.dir, "telemetry-days");
-  return { telemetry, clock, file, count, daysDir, warnings, cleanup: tmp.cleanup };
+  return { telemetry, clock, file, count, fail, daysDir, warnings, cleanup: tmp.cleanup };
 }
 
 /** `n` distinct page slugs. */
@@ -189,7 +195,7 @@ test("telemetry: a report carries each finished UTC day of the week before it, e
     count("opened", "docs/a");
     assert.equal(await telemetry.sendIfDue(), true);
     assert.deepEqual(collector.reports[1].days, [
-      { date: "2026-12-02", opened: "2-4", editor: "1", chat: "2-4", mcp: "10-29" },
+      { date: "2026-12-02", opened: "2-4", editor: "1", chat: "2-4", mcp: "10-29", chatFailed: "0", mcpRefused: "0" },
     ]);
     // A day that has been reported is forgotten; today's stays.
     assert.deepEqual(fs.readdirSync(daysDir), ["2026-12-03.log"]);
@@ -197,12 +203,37 @@ test("telemetry: a report carries each finished UTC day of the week before it, e
     // Nothing on 4 December: no entry for it.
     clock.at = new Date("2026-12-05T09:00:00Z");
     await telemetry.sendIfDue();
-    assert.deepEqual(collector.reports[2].days, [{ date: "2026-12-03", opened: "1", editor: "0", chat: "0", mcp: "0" }]);
+    assert.deepEqual(collector.reports[2].days, [
+      { date: "2026-12-03", opened: "1", editor: "0", chat: "0", mcp: "0", chatFailed: "0", mcpRefused: "0" },
+    ]);
     assert.deepEqual(fs.readdirSync(daysDir), []);
 
     // The file names no page.
     count("opened", "secret/plans");
     assert.doesNotMatch(fs.readFileSync(path.join(daysDir, "2026-12-05.log"), "utf8"), /secret|plans/);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("feedback #118: a day also counts the chat turns that failed and the MCP calls refused, each one, in ranges", async () => {
+  const collector = fakeCollector(accepted());
+  const { telemetry, clock, count, fail, cleanup } = await setup(collector.impl);
+  try {
+    telemetry.choose("yes");
+    await telemetry.sendIfDue();
+    fail("chatFailed");
+    fail("mcpRefused", 6);
+    count("opened", "docs/a");
+    // A day with failures alone is a day crescent was used.
+    clock.at = new Date("2026-12-03T09:00:00Z");
+    fail("chatFailed", 2);
+    clock.at = new Date("2026-12-04T09:00:00Z");
+    assert.equal(await telemetry.sendIfDue(), true);
+    assert.deepEqual(collector.reports[1].days, [
+      { date: "2026-12-02", opened: "1", editor: "0", chat: "0", mcp: "0", chatFailed: "1", mcpRefused: "5-9" },
+      { date: "2026-12-03", opened: "0", editor: "0", chat: "0", mcp: "0", chatFailed: "2-4", mcpRefused: "0" },
+    ]);
   } finally {
     await cleanup();
   }
@@ -227,7 +258,7 @@ test("telemetry: days wait while reports don't arrive, and one older than a week
     assert.deepEqual(fs.readdirSync(daysDir), ["2026-12-04.log"]);
     assert.equal(await telemetry.sendIfDue(), true);
     assert.deepEqual(collector.reports.at(-1)!.days, [
-      { date: "2026-12-04", opened: "0", editor: "0", chat: "1", mcp: "0" },
+      { date: "2026-12-04", opened: "0", editor: "0", chat: "1", mcp: "0", chatFailed: "0", mcpRefused: "0" },
     ]);
   } finally {
     await cleanup();

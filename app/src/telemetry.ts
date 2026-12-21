@@ -17,10 +17,11 @@ import { silentLog, type Log } from "./log.js";
  * address and no time of day, so no report can be told apart from another.
  *
  * A report also says how crescent was used on each day of the week before it:
- * how many pages were opened, and how many written by each writer, in ranges.
- * Those days are kept on this computer until a report carries them, by the
- * server and by every MCP server alike (makePageCounter), since an AI app can
- * write pages while the window is closed.
+ * how many pages were opened, how many written by each writer, how many chat
+ * turns failed and how many MCP tool calls were refused, in ranges. Those days
+ * are kept on this computer until a report carries them, by the server and by
+ * every MCP server alike (makePageCounter, makeFailureCounter), since an AI
+ * app can write pages while the window is closed.
  *
  * What a report may carry is limited by what the card and the dialog promise:
  * versions, the system, and counts of how crescent is used. Never what a page
@@ -49,20 +50,33 @@ export type TelemetryChoice = "yes" | "no";
  */
 export type PageWriter = "editor" | "chat" | "mcp";
 
-/** What a day counts: the pages opened, and the pages each writer wrote. */
+/** What a day counts of pages: the pages opened, and the pages each writer wrote. */
 export type PageEvent = "opened" | PageWriter;
 const PAGE_EVENTS: readonly PageEvent[] = ["opened", "editor", "chat", "mcp"];
+
+/**
+ * What a day counts going wrong: chat turns that failed, and MCP tool calls
+ * that were refused or failed, whichever app made them. Each one counts, as
+ * kb25.log says why (chat.ts, mcp.ts).
+ */
+export type Failure = "chatFailed" | "mcpRefused";
+const FAILURES: readonly Failure[] = ["chatFailed", "mcpRefused"];
+
+/** Everything a day counts. */
+type DayCount = PageEvent | Failure;
+const DAY_COUNTS: readonly DayCount[] = [...PAGE_EVENTS, ...FAILURES];
 
 /** The ranges a day's counts are sent in, never the counts themselves. The collector refuses any other value. */
 export const PAGE_RANGES = ["0", "1", "2-4", "5-9", "10-29", "30+"] as const;
 export type PageRange = (typeof PAGE_RANGES)[number];
 
 /**
- * One UTC day crescent was used on: its date, and the distinct pages opened and
- * written by each writer, in ranges. A page opened ten times that day counts
- * once, and so does a page the chat saved three times.
+ * One UTC day crescent was used on: its date, the distinct pages opened and
+ * written by each writer, and the chat turns that failed and MCP tool calls
+ * refused, in ranges. A page opened ten times that day counts once, and so
+ * does a page the chat saved three times; each failure counts.
  */
-export type PageDay = { date: string } & Record<PageEvent, PageRange>;
+export type PageDay = { date: string } & Record<DayCount, PageRange>;
 
 /** How many days before a report it carries: the collector refuses an older date. */
 const DAYS_REPORTED = 7;
@@ -91,7 +105,7 @@ export const MEANINGS: Readonly<Record<keyof TelemetryReport, string>> = {
   firstThisMonth: "The same, for this month.",
   since: "The month you turned statistics on, to see whether people keep using crescent.",
   days:
-    "Each day in the week before this report that you used crescent, by its date in UTC: how many pages you opened, and how many were written in the editor, by the chat, and by other AI apps such as Claude Code. Each is a range, such as 2-4, never the number itself, and no page is named.",
+    "Each day in the week before this report that you used crescent, by its date in UTC: how many pages you opened, and how many were written in the editor, by the chat, and by other AI apps such as Claude Code; then how many chat replies failed, and how many requests from AI apps crescent turned down or couldn't carry out. Each is a range, such as 2-4, never the number itself, and no page is named.",
 };
 
 /** What GET /_telemetry answers: the person's answer and the report as it would go now. */
@@ -252,6 +266,13 @@ export interface PageCounter {
   count(event: PageEvent, slug: string): void;
 }
 
+export interface FailureCounter {
+  /** Count a failure today, as PageCounter counts a page. */
+  count(failure: Failure): void;
+}
+
+type CounterOptions = { file: string; url: string | null; now?: () => Date };
+
 /**
  * Counts pages into today's file, one line per page opened or written: the
  * event and a hash of the page's slug, so the file names no page and a page
@@ -259,20 +280,28 @@ export interface PageCounter {
  * (the server, every Claude Code session's MCP server, each chat turn's); a
  * line is one small append, and nobody rewrites a file, so none is lost.
  */
-export function makePageCounter(options: { file: string; url: string | null; now?: () => Date }): PageCounter {
-  const { file, url } = options;
-  const now = options.now ?? (() => new Date());
-  return {
-    count(event, slug) {
-      if (!url || readStored(file).choice !== "yes") return;
-      try {
-        const dir = daysDir(file);
-        fs.mkdirSync(dir, { recursive: true });
-        fs.appendFileSync(path.join(dir, `${utcPeriods(now()).day}.log`), `${event} ${pageHash(slug)}\n`);
-      } catch {
-        // Statistics never get in crescent's way: a page that can't be counted isn't.
-      }
-    },
+export function makePageCounter(options: CounterOptions): PageCounter {
+  const append = dayAppender(options);
+  return { count: (event, slug) => append(`${event} ${pageHash(slug)}`) };
+}
+
+/** Counts failures into the same file, a line of the failure alone each, every one of which counts. */
+export function makeFailureCounter(options: CounterOptions): FailureCounter {
+  const append = dayAppender(options);
+  return { count: (failure) => append(failure) };
+}
+
+/** Appends a line to today's file, once the person has said yes and there is somewhere to send. */
+function dayAppender({ file, url, now = () => new Date() }: CounterOptions): (line: string) => void {
+  return (line) => {
+    if (!url || readStored(file).choice !== "yes") return;
+    try {
+      const dir = daysDir(file);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(path.join(dir, `${utcPeriods(now()).day}.log`), `${line}\n`);
+    } catch {
+      // Statistics never get in crescent's way: what can't be counted isn't.
+    }
   };
 }
 
@@ -305,7 +334,7 @@ function weekBefore(at: Date): string[] {
   return Array.from({ length: DAYS_REPORTED }, (_, i) => utcPeriods(new Date(at.getTime() - (DAYS_REPORTED - i) * DAY_MS)).day);
 }
 
-/** The days of the week before `at` that pages were opened or written on, each counted into ranges. */
+/** The days of the week before `at` that crescent was used on, each counted into ranges. */
 function pageDays(file: string, at: Date): PageDay[] {
   const days: PageDay[] = [];
   for (const date of weekBefore(at)) {
@@ -316,13 +345,15 @@ function pageDays(file: string, at: Date): PageDay[] {
       continue;
     }
     const pages = new Map(PAGE_EVENTS.map((event) => [event, new Set<string>()]));
+    const failures = new Map(FAILURES.map((failure) => [failure, 0]));
     for (const line of text.split("\n")) {
       const [event, hash] = line.split(" ");
       if (hash) pages.get(event as PageEvent)?.add(hash);
+      else if (failures.has(event as Failure)) failures.set(event as Failure, failures.get(event as Failure)! + 1);
     }
-    const range = (event: PageEvent) => pageRange(pages.get(event)!.size);
-    const day: PageDay = { date, opened: range("opened"), editor: range("editor"), chat: range("chat"), mcp: range("mcp") };
-    if (PAGE_EVENTS.some((event) => day[event] !== "0")) days.push(day);
+    const count = (what: DayCount) => pageRange(pages.get(what as PageEvent)?.size ?? failures.get(what as Failure) ?? 0);
+    const day = { date, ...Object.fromEntries(DAY_COUNTS.map((what) => [what, count(what)])) } as PageDay;
+    if (DAY_COUNTS.some((what) => day[what] !== "0")) days.push(day);
   }
   return days;
 }
