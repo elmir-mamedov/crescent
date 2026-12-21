@@ -31,7 +31,7 @@ import { makeGit } from "./git.js";
 import { readImageFile } from "./gallery.js";
 import { readTextAsset } from "./text-assets.js";
 import { makeKbWrites } from "./kb-writes.js";
-import { makePageCounter, telemetryLocation } from "./telemetry.js";
+import { makeFailureCounter, makePageCounter, telemetryLocation } from "./telemetry.js";
 import { collectNotes } from "./note-index.js";
 import { splitFrontmatter } from "./frontmatter.js";
 import { parseNotes, type Note, type NoteKind } from "./notes.js";
@@ -111,8 +111,11 @@ const install = findInstall(__dirname);
 const logs = makeLogs(install?.version ?? "checkout", install ? toFile(path.join(install.home, "kb25.log")) : toStderr);
 // Pages this server writes count toward the usage statistics, once the person
 // has said yes to them: the chat's as the chat's, any other client's as an AI
-// app's (telemetry.ts). They wait on this computer for the viewer's next report.
-const pageCounter = makePageCounter(telemetryLocation(install, KB_DIR));
+// app's (telemetry.ts). So do the tool calls it refuses (logToolCall). They
+// wait on this computer for the viewer's next report.
+const telemetryAt = telemetryLocation(install, KB_DIR);
+const pageCounter = makePageCounter(telemetryAt);
+const failureCounter = makeFailureCounter(telemetryAt);
 // Every write a tool makes goes through here, which commits it.
 const writes = makeKbWrites({
   content,
@@ -509,6 +512,7 @@ const server = new McpServer(
 /**
  * Every tool call that comes back as an error is logged: the tool, who called
  * it and why, in a few fixed words, never its arguments (kb25-feedback#118).
+ * It counts toward the usage statistics too, once the person has said yes.
  * The hook is the SDK's handler for `tools/call`, since the SDK refuses some
  * calls before any tool here runs: one with no read_me token, or with
  * arguments the tool's schema doesn't take. McpServer sets that handler as
@@ -536,6 +540,7 @@ function logToolCall(request: unknown, result: unknown): void {
   const line = `a call to ${tool} from ${caller()} ${failed ? "failed" : "was refused"}: ${reason}`;
   if (failed) toolLog.error(line);
   else toolLog.warn(line);
+  failureCounter.count("mcpRefused");
 }
 
 /** Why the SDK turned a call down before any tool here ran, read from the one message it gives. */

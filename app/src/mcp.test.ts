@@ -456,7 +456,7 @@ test("feedback #135: the archive is out of the everyday tools' sight, and has to
   }
 });
 
-test("the pages an MCP server writes count toward the usage statistics, as the chat's when the chat started it", async () => {
+test("the pages an MCP server writes count toward the usage statistics, as the chat's when the chat started it, and so do its refusals", async () => {
   const kb = await makeTempKb();
   // A person who said yes to statistics, in a checkout that has somewhere to send them.
   await fs.mkdir(path.join(kb.dir, ".kb25"), { recursive: true });
@@ -491,6 +491,7 @@ test("the pages an MCP server writes count toward the usage statistics, as the c
         client.callTool({ name, arguments: { ...args, i_have_seen_read_me: README } }) as Promise<{ isError?: boolean }>;
       if (!via) assert.ok(!(await call("kb_create_space", { title: "Notes" })).isError);
       assert.ok(!(await call("kb_create_page", { parent: "notes", title, body: "Text.\n" })).isError);
+      if (!via) assert.ok((await call("kb_get_page", { slug: "notes/nowhere" })).isError);
     } finally {
       await client.close();
     }
@@ -504,7 +505,7 @@ test("the pages an MCP server writes count toward the usage statistics, as the c
     const text = (await Promise.all(files.map((file) => fs.readFile(path.join(days, file), "utf8")))).join("");
     assert.deepEqual(
       text.trim().split("\n").map((line) => line.split(" ")[0]),
-      ["mcp", "chat"]
+      ["mcp", "mcpRefused", "chat"]
     );
   } finally {
     await kb.cleanup();

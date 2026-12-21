@@ -26,7 +26,7 @@ import { codexEngine } from "./codex-cli.js";
 import { makeChat } from "./chat.js";
 import { makeChatStore } from "./chat-store.js";
 import { DEFAULT_RELEASES_URL, findInstall, makeUpdater } from "./update.js";
-import { makePageCounter, makeTelemetry, telemetryLocation } from "./telemetry.js";
+import { makeFailureCounter, makePageCounter, makeTelemetry, telemetryLocation } from "./telemetry.js";
 import { installedKbDir, sameDir } from "./dev-kb.js";
 import { addExampleSpace } from "./example-space.js";
 import { configureViews } from "./views.js";
@@ -151,10 +151,11 @@ try {
   log.warn(`couldn't add the example space: ${error instanceof Error ? error.message : String(error)}`);
 }
 // Where the usage statistics' answer is kept and reports go (telemetry.ts),
-// and what counts the pages opened here and saved in the editor, once the
-// person has said yes to them.
+// and what counts the pages opened here and saved in the editor, and the chat
+// turns that fail, once the person has said yes to them.
 const telemetryAt = telemetryLocation(install, KB_DIR);
 const pageCounter = makePageCounter(telemetryAt);
+const failureCounter = makeFailureCounter(telemetryAt);
 // Every write the viewer makes goes through here, which commits it.
 const writes = makeKbWrites({
   content,
@@ -219,6 +220,7 @@ const chat = makeChat({
   workDir: path.join(os.tmpdir(), `kb25-chat-${crypto.createHash("sha256").update(KB_DIR).digest("hex").slice(0, 12)}`),
   pages: async () => flatten(await content.tree("all")),
   log: logs("chat"),
+  turnFailed: () => failureCounter.count("chatFailed"),
 });
 
 // --- routes ---------------------------------------------------------------

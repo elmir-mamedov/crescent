@@ -155,6 +155,8 @@ export interface ChatDeps {
    * failed. Never the prompt, the reply or the engine's own error text.
    */
   log?: Log;
+  /** Called for each turn that fails, which counts toward the usage statistics (telemetry.ts). */
+  turnFailed?: () => void;
   now?: () => Date;
 }
 
@@ -404,6 +406,11 @@ export function makeChat(deps: ChatDeps): Chat {
   const idleListeners: (() => void)[] = [];
   const now = () => (deps.now ?? (() => new Date()))().toISOString();
   const log = deps.log ?? silentLog;
+  /** A turn that failed: logged, and counted. */
+  const failed = (level: "warn" | "error", line: string) => {
+    log[level](line);
+    deps.turnFailed?.();
+  };
 
   // The drawer asks on every page load; installing or signing in reaches it
   // within 30 seconds, or at once through `fresh` (opening it, Retry).
@@ -496,7 +503,7 @@ export function makeChat(deps: ChatDeps): Chat {
     if (!engine) return { ok: false, status: 503, error: "No chat engine is set up." };
     const ready = await engineStatus(engine);
     if (ready.state !== "ok") {
-      log.warn(`a ${engine.id} turn couldn't start: ${notReady(ready)}`);
+      failed("warn", `a ${engine.id} turn couldn't start: ${notReady(ready)}`);
       return {
         ok: false,
         status: 503,
@@ -516,7 +523,7 @@ export function makeChat(deps: ChatDeps): Chat {
       imageNames = await deps.store.saveImages(id, images.map((image) => ({ ...image, view: usableView(image.view) })));
       documentNames = await deps.store.saveDocuments(id, documents);
     } catch (err) {
-      log.error(`a ${engine.id} turn couldn't start: its attachments weren't saved (${errorKind(err)})`);
+      failed("error", `a ${engine.id} turn couldn't start: its attachments weren't saved (${errorKind(err)})`);
       return { ok: false, status: 500, error: `Could not save the attachments: ${errorText(err)}` };
     }
     // Checked again: the status check and the saving above can take a moment.
@@ -602,13 +609,13 @@ export function makeChat(deps: ChatDeps): Chat {
           emit(run, { type: "message", message });
         }
         const failure = turnFailure(outcome, run.stopped, engine.name);
-        if (failure) log.warn(`a ${engine.id} turn failed: ${failure}`);
+        if (failure) failed("warn", `a ${engine.id} turn failed: ${failure}`);
         else {
           const took = Date.parse(now()) - Date.parse(at);
           log.info(`a ${engine.id} turn ${run.stopped ? "was stopped" : "ended"}: ${usageText(outcome.model ?? input.model, took, outcome.result?.usage)}`);
         }
       } catch (err) {
-        log.error(`a ${engine.id} turn failed: ${errorKind(err)}`);
+        failed("error", `a ${engine.id} turn failed: ${errorKind(err)}`);
         const message: ChatMessage = { role: "error", text: errorText(err), at: now() };
         thread.messages.push(message);
         emit(run, { type: "message", message });

@@ -1445,8 +1445,10 @@ function keptLog(): { log: Log; lines: string[] } {
   return { log: { info: keep("INFO"), warn: keep("WARN"), error: keep("ERROR") }, lines };
 }
 
-test("feedback #118: a turn that fails is logged with its engine and the kind of failure, never its text", async () => {
+test("feedback #118: a turn that fails is logged with its engine and the kind of failure, never its text, and counted", async () => {
   const { log, lines } = keptLog();
+  let counted = 0;
+  const turnFailed = () => counted++;
   await withChat(
     [
       { events: [INIT, { type: "result", isError: true, text: "Not logged in · Please run /login", failure: "authentication_error (401)" }] },
@@ -1471,8 +1473,9 @@ test("feedback #118: a turn that fails is logged with its engine and the kind of
     undefined,
     {},
     undefined,
-    { log }
+    { log, turnFailed }
   );
+  assert.equal(counted, 3);
   assert.deepEqual(lines, [
     "WARN a claude turn failed: Claude Code reported authentication_error (401)",
     "WARN a claude turn failed: it exited with code 1 before it replied",
@@ -1489,9 +1492,10 @@ test("feedback #118: a turn that fails is logged with its engine and the kind of
     undefined,
     {},
     undefined,
-    { log: signedOut.log }
+    { log: signedOut.log, turnFailed }
   );
   assert.deepEqual(signedOut.lines, ["WARN a claude turn couldn't start: signed out"]);
+  assert.equal(counted, 4);
 });
 
 test("a turn that ends logs its model, how long it ran, and what it used, never its text", async () => {
