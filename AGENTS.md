@@ -79,6 +79,7 @@ TypeScript runs directly through `tsx`, with no build step. Only a release bundl
 
 - Use TypeScript ES modules, strict types, semicolons, double quotes and two-space indentation.
 - Keep modules small and focused. Prefer Node's standard library and existing local helpers to a new dependency.
+- Write a comment only to explain a decision: a reason, a constraint, a platform's quirk, or a case the code beside it doesn't show. Never restate a name, a signature or the next line, not even in a one-line JSDoc.
 - Tests use Node's runner (`node:test`) through `tsx`. They live in `src/*.test.ts`, next to the code they cover, and shared setup (throwaway KBs, git identity) is in `src/test-helpers.ts`.
 - Put a new test after the tests of the same code, or of the code nearest it, not at the end of the file. Two unrelated changes that both append there still conflict.
 
