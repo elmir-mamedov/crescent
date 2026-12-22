@@ -72,7 +72,6 @@ export function findCodex(env: NodeJS.ProcessEnv = process.env): Promise<string 
   return findProgram("codex", "KB25_CODEX_PATH", env);
 }
 
-/** Find `codex` and check that it is new enough and signed in (`codex login status` exits 0). */
 export function checkCodex(env: NodeJS.ProcessEnv = process.env): Promise<AgentStatus> {
   return checkProgram({
     program: "codex",

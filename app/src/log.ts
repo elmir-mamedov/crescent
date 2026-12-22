@@ -27,7 +27,6 @@ export interface Log {
   error(message: string): void;
 }
 
-/** Where finished lines go. */
 export type LogSink = (level: LogLevel, line: string) => void;
 
 /**

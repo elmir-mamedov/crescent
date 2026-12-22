@@ -77,7 +77,6 @@ export type AssistantBlock =
 export interface Turn {
   /** End the turn early. The engine keeps the conversation, so a later turn resumes it. */
   stop(): void;
-  /** Settles when the process has exited. */
   done: Promise<{ code: number | null; stderr: string }>;
 }
 
@@ -286,7 +285,6 @@ export function parseVersion(output: string): string | null {
   return /(\d+\.\d+\.\d+)/.exec(output)?.[1] ?? null;
 }
 
-/** True when dotted version `a` is at least `b`. */
 export function versionAtLeast(a: string, b: string): boolean {
   const pa = a.split(".").map(Number);
   const pb = b.split(".").map(Number);

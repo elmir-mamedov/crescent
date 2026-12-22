@@ -86,7 +86,6 @@ export function userToolResult(
   };
 }
 
-/** An assistant turn with any mix of thinking / text / tool_use blocks. */
 export function assistant(spec: AssistantSpec): Raw {
   const content: Raw[] = [];
   for (const t of spec.thinking ?? []) content.push({ type: "thinking", thinking: t });
@@ -107,12 +106,10 @@ export function assistant(spec: AssistantSpec): Raw {
   };
 }
 
-/** Serialize raw events to a JSONL string. */
 export function toJsonl(events: Raw[]): string {
   return events.map((e) => JSON.stringify(e)).join("\n") + "\n";
 }
 
-/** A Readable stream of the given raw events as JSONL. */
 export function toStream(events: Raw[]): Readable {
   return Readable.from(toJsonl(events));
 }

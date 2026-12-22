@@ -50,7 +50,6 @@ import {
 import { WIDGET_SIZE_LIMIT } from "./server/widgets.js";
 import { zip, type ZipEntry } from "./zip.js";
 
-/** The exported site: its file name and the zip itself. */
 export interface SiteDownload {
   filename: string;
   body: Buffer;
@@ -76,7 +75,6 @@ export function sitePages(root: PageNode): SitePage {
   return walk(root);
 }
 
-/** Every page of a site, depth first. */
 export function flatten(page: SitePage): SitePage[] {
   return [page, ...page.children.flatMap(flatten)];
 }
@@ -255,7 +253,6 @@ function findNode(nodes: readonly PageNode[], slug: string): PageNode | undefine
   return undefined;
 }
 
-/** The first of `files` that is there, read, or null. */
 async function firstFile(files: string[]): Promise<Buffer | null> {
   for (const file of files) {
     try {
@@ -292,7 +289,6 @@ async function licenseEntries(appDir: string, uses: { katex: boolean; mermaid: b
   return entries;
 }
 
-/** The file name a site downloads as: its root's leaf, then `-website.zip`. */
 export function siteFilename(slug: string): string {
   const leaf = slug.split("/").filter(Boolean).at(-1) ?? "";
   return `${leaf || "site"}-website.zip`;

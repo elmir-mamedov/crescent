@@ -21,7 +21,6 @@ export interface HarvestState {
 
 const STATE_SCHEMA_VERSION = 1 as const;
 
-/** A fresh, empty state. */
 export function emptyState(): HarvestState {
   return { schemaVersion: STATE_SCHEMA_VERSION, sessions: {}, lastRunAt: "" };
 }

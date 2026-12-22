@@ -300,7 +300,6 @@ function removePidFile(): void {
   } catch {}
 }
 
-/** Say what crashed, let go of server.pid as a stop does, and exit. */
 function crashed(err: unknown): void {
   log.error(`crashed: ${stackHead(err)}`);
   removePidFile();

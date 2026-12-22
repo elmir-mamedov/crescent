@@ -115,7 +115,6 @@ test("uat: the main checkout is found from a linked worktree, and only on main",
   }
 });
 
-/** A port nothing is listening on now. */
 async function freePort(): Promise<number> {
   const server = net.createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

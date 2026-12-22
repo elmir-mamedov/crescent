@@ -60,7 +60,6 @@ export function mainCheckout(from = appDir) {
   return path.join(root, "app");
 }
 
-/** The installed copy UAT runs beside: its folder, its KB and its Node. */
 function installedCopy() {
   const home = installedHome();
   const kbDir = installedKbDir();
@@ -121,7 +120,6 @@ export function setClaudeAppConnector(file, entry, replaces = () => true) {
   return "set";
 }
 
-/** Run the Claude Code CLI; its stdout, or null when it is missing or fails. */
 function claudeCode(args) {
   try {
     return execFileSync("claude", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 });

@@ -36,7 +36,6 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** The URL an image in a space's `_assets` is served at, each part encoded. */
 function assetHref(spaceKey: string, rel: string): string {
   return `/${encodeURIComponent(spaceKey)}/_assets/${rel.split("/").map(encodeURIComponent).join("/")}`;
 }

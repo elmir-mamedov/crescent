@@ -85,7 +85,6 @@ export function makeSync(kbDir: string, options: SyncOptions = {}): Sync {
     });
   }
 
-  /** True when `repoRoot` is a git repo with at least one remote configured. */
   async function hasRemote(repoRoot: string): Promise<boolean> {
     try {
       const { stdout } = await runGit(repoRoot, ["remote"]);

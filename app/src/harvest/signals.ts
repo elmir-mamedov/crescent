@@ -93,7 +93,6 @@ function taskEvent(session: Session, task: Task, opts: SignalOptions): HarvestEv
   };
 }
 
-/** Distinct KB spaces the task's kb25 actions touched, first-seen order. */
 function taskSpaces(session: Session, task: Task): string[] {
   const spaces: string[] = [];
   for (const turn of [...task.turns, ...task.sidechainTurns]) {
@@ -108,7 +107,6 @@ function taskSpaces(session: Session, task: Task): string[] {
   return spaces;
 }
 
-/** Sum token usage and collect distinct models/versions over a task's assistant turns. */
 function aggregateUsage(task: Task): TaskUsage {
   const usage: TaskUsage = {
     turns: 0,
@@ -271,7 +269,6 @@ function extractAskQuestion(input: unknown): string {
   return "";
 }
 
-/** Parse a KB write result and return its `commit` short SHA, if any. */
 function extractCommit(resultText: string): string | undefined {
   try {
     const parsed = JSON.parse(resultText) as { commit?: unknown };
@@ -312,7 +309,6 @@ export function deriveSpace(input: unknown, resultText?: string): string | undef
   return undefined;
 }
 
-/** First path segment of a slug, ignoring leading/trailing slashes. */
 function firstSegment(slug: string): string | undefined {
   return slug.replace(/^\/+/, "").split("/")[0]?.trim() || undefined;
 }

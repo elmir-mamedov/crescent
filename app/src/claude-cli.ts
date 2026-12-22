@@ -68,7 +68,6 @@ export function parseAuthStatus(code: number | null, stdout: string): boolean {
   return code === 0;
 }
 
-/** Find `claude` and check that it is new enough and signed in. */
 export function checkClaude(env: NodeJS.ProcessEnv = process.env): Promise<AgentStatus> {
   return checkProgram({
     program: "claude",
@@ -505,7 +504,6 @@ export interface TurnOptions {
   spawnImpl?: SpawnImpl;
 }
 
-/** Start one turn: spawn `claude`, write the prompt, stream its events. */
 export function startTurn(options: TurnOptions): Turn {
   return startProcessTurn({
     command: options.claudePath,

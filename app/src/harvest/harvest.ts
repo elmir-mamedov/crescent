@@ -23,7 +23,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 loadEnvFile(path.join(__dirname, "..", "..", "..", ".env"));
 loadEnvFile(path.join(__dirname, "..", "..", ".env"));
 
-/** Absolute path to the KB25 repo root (parent of `app/`). */
 const KB25_REPO_ROOT = path.resolve(
   process.env.KB25_REPO_ROOT ?? path.join(__dirname, "..", "..", "..")
 );

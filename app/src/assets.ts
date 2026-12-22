@@ -87,7 +87,6 @@ export function embedHeaders(): Record<string, string> {
   };
 }
 
-/** The headers an asset is sent with, chosen by its file name. */
 export function assetHeaders(fileName: string): Record<string, string> {
   const ext = path.extname(fileName).toLowerCase();
   // The type comes from the extension; never let the browser guess another.

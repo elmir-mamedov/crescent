@@ -88,12 +88,10 @@ export async function parseTranscript(
   };
 }
 
-/** Convenience wrapper: parse a file path. */
 export async function parseTranscriptFile(filePath: string): Promise<Session> {
   return parseTranscript(createReadStream(filePath, "utf8"), filePath);
 }
 
-/** Normalize a raw `assistant`/`user` event. Returns null if it has no uuid. */
 function normalizeTurn(event: RawEvent): NormalizedTurn | null {
   const uuid = typeof event.uuid === "string" ? event.uuid : "";
   if (!uuid) return null;
@@ -142,7 +140,6 @@ function normalizeTurn(event: RawEvent): NormalizedTurn | null {
   return turn;
 }
 
-/** Sort one content block into the appropriate accumulator. */
 function classifyBlock(
   block: RawContentBlock,
   thinking: string[],
@@ -174,7 +171,6 @@ function classifyBlock(
   }
 }
 
-/** Determine how a user turn participates: a real prompt, a tool response, or empty. */
 function classifyUser(
   content: string | RawContentBlock[] | undefined,
   toolResults: ToolResult[],

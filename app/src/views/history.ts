@@ -43,7 +43,6 @@ function editSourceBadge(subject: string): string {
   return "";
 }
 
-/** Render parsed word-diff lines into the body of a <pre class="diffview">. */
 function renderDiffBody(lines: DiffLine[]): string {
   const rows: string[] = [];
   let sawHunk = false;

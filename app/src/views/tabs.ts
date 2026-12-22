@@ -159,7 +159,6 @@ export const TAB_MODEL = `
     return tab;
   }
 
-  /** Close every tab but the open one. */
   function tabsCloseOthers(state) {
     const open = state.tabs.filter((t) => t.id === state.active);
     if (open.length) state.tabs = open;

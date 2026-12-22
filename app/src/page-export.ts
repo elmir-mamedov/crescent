@@ -154,7 +154,6 @@ function rewriteBody(body: string, ex: Export): string {
   return lines.join("\n");
 }
 
-/** The length of the run of backticks starting at `at`. */
 function backtickRun(s: string, at: number): number {
   let run = 0;
   while (s[at + run] === "`") run += 1;
@@ -410,7 +409,6 @@ function assetOf(dest: string, ex: Export): string | null {
   return asset;
 }
 
-/** A file's `_assets/…` destination, each part of its path encoded. */
 function assetHref(asset: string): string {
   return `_assets/${asset.split("/").map(encodeURIComponent).join("/")}`;
 }
@@ -424,7 +422,6 @@ function decodePath(path: string): string {
   }
 }
 
-/** A value safe inside a double-quoted HTML attribute. */
 function escapeAttr(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -434,7 +431,6 @@ function pageUrl(slug: string): string {
   return "/" + slug.split("/").map(encodeURIComponent).join("/");
 }
 
-/** The slug a server path names. */
 function slugOfPath(pathname: string): string {
   return decodePath(pathname).replace(/^\/+|\/+$/g, "");
 }

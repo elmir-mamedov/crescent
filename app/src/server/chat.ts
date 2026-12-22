@@ -30,12 +30,10 @@ function chatThreadId(req: FastifyRequest): string {
   return (req.params as { id: string }).id;
 }
 
-/** Where an image attached to a message of thread `id` is served. */
 function imagePath(id: string, name: string): string {
   return `/_chat/threads/${id}/images/${encodeURIComponent(name)}`;
 }
 
-/** Where a PDF attached to a message of thread `id` is served. */
 function documentPath(id: string, name: string): string {
   return `/_chat/threads/${id}/documents/${encodeURIComponent(name)}`;
 }
