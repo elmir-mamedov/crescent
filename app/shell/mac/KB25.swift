@@ -328,7 +328,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
   }
 
-  /// Hand over from the loading window to the main one.
   private func reveal() {
     guard !revealed else { return }
     revealed = true
@@ -449,7 +448,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     completionHandler(candidate)
   }
 
-  /// A file in Downloads by this name, numbered if the name is taken.
   private func freshDownload(named name: String) -> URL {
     let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
     let base = (name as NSString).deletingPathExtension

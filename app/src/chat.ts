@@ -144,7 +144,6 @@ export interface ChatDeps {
    * thread that names none takes the first one ready.
    */
   engines: Engine[];
-  /** How to start the kb25 MCP server for a turn. */
   mcp: McpServerSpec;
   /** Where engines run: outside the KB and any project (see EngineTurnOptions.dir). */
   workDir: string;
@@ -223,7 +222,6 @@ export interface SendInput {
 /** Long enough for a pasted article, short of a runaway paste. */
 export const MAX_MESSAGE_LENGTH = 50_000;
 
-/** The most images one message may carry. */
 export const MAX_IMAGES = 10;
 
 /**
@@ -232,7 +230,6 @@ export const MAX_IMAGES = 10;
  */
 export const MAX_VIEW_BYTES = 3_500_000;
 
-/** Why a message's images are refused, or null when they can all be attached. */
 export function imagesRefusal(images: readonly IncomingImage[]): string | null {
   if (images.length > MAX_IMAGES) return `Attach at most ${MAX_IMAGES} images to one message.`;
   const notImages = images.filter((image) => imageFileName(image.name, image.type) === null);
@@ -244,7 +241,6 @@ export function imagesRefusal(images: readonly IncomingImage[]): string | null {
   return empty ? `${empty.name || "An image"} is empty.` : null;
 }
 
-/** The most PDFs one message may carry. */
 export const MAX_DOCUMENTS = 5;
 
 /**
@@ -254,7 +250,6 @@ export const MAX_DOCUMENTS = 5;
  */
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 
-/** Why a message's PDFs are refused, or null when they can all be attached. */
 export function documentsRefusal(documents: readonly IncomingDocument[]): string | null {
   if (documents.length > MAX_DOCUMENTS) return `Attach at most ${MAX_DOCUMENTS} PDFs to one message.`;
   const empty = documents.find((document) => document.bytes.length === 0);
@@ -291,7 +286,6 @@ export function attachmentsRefusal(images: readonly IncomingImage[], documents: 
   return bytes > MAX_ATTACHMENT_BYTES ? ATTACHMENTS_TOO_BIG : null;
 }
 
-/** The most passages one message may quote. */
 export const MAX_QUOTES = 5;
 
 /** The longest passage a message may quote: a few screens of text, well short of a long page. */
@@ -366,12 +360,10 @@ export function tidyParts(parts: readonly MessagePart[]): MessagePart[] {
   return tidy;
 }
 
-/** The passages among a message's parts, in order. */
 export function partQuotes(parts: readonly MessagePart[]): ChatQuote[] {
   return parts.flatMap((part) => ("quote" in part ? [part.quote] : []));
 }
 
-/** Why a message's passages are refused, or null when it can quote them all. */
 export function quotesRefusal(quotes: readonly ChatQuote[]): string | null {
   if (quotes.length > MAX_QUOTES) return `Add at most ${MAX_QUOTES} passages to one message.`;
   if (quotes.some((quote) => !quote.text || !quote.slug)) return "A passage added to the message is empty.";

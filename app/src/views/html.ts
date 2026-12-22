@@ -33,12 +33,10 @@ export function dashboardsHref(spaceKey: string, scope: DashboardScope = "space"
 /** What the Dashboards hub reports on: the space it was opened in, or every space. */
 export type DashboardScope = "space" | "all";
 
-/** Where the current space's image gallery lives. */
 export function galleryHref(spaceKey: string): string {
   return `/_gallery?space=${encodeURIComponent(spaceKey)}`;
 }
 
-/** Where the Labels view lives, filtered to the given labels and query. */
 export function labelsHref(spaceKey: string, labels: readonly string[] = [], query = ""): string {
   const params = new URLSearchParams({ space: spaceKey });
   for (const label of labels) params.append("label", label);
@@ -46,7 +44,6 @@ export function labelsHref(spaceKey: string, labels: readonly string[] = [], que
   return `/_dashboard/labels?${params.toString()}`;
 }
 
-/** Where a space's Visits dashboard lives, counting over `window`. */
 export function visitsHref(spaceKey: string, window: VisitWindow = "30"): string {
   const href = `/_dashboard/visits?space=${encodeURIComponent(spaceKey)}`;
   return window === "30" ? href : `${href}&days=${window}`;

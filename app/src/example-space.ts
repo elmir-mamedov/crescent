@@ -80,7 +80,6 @@ function taken(file: string): boolean {
   }
 }
 
-/** Every file under dir, at any depth. */
 function filesUnder(dir: string): string[] {
   return fs
     .readdirSync(dir, { recursive: true, withFileTypes: true })

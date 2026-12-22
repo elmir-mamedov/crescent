@@ -19,7 +19,6 @@ import { fileURLToPath } from "node:url";
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const out = path.join(appDir, "shell", "build");
 
-/** Whether `command --version` runs. */
 function has(command) {
   try {
     execFileSync(command, ["--version"], { stdio: "ignore" });
@@ -29,7 +28,6 @@ function has(command) {
   }
 }
 
-/** Build shell/build/mac/KB25 and return its path, or null without the tools. */
 export function buildMacShell() {
   if (process.platform !== "darwin" || !has("swiftc")) return null;
   const dir = path.join(out, "mac");
@@ -74,7 +72,6 @@ function macSource() {
   ].join("\n");
 }
 
-/** Build shell/build/windows/ and return its path, or null without the .NET SDK. */
 export function buildWindowsShell() {
   const dotnet = process.env.DOTNET || "dotnet";
   if (!has(dotnet)) return null;

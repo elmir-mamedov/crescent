@@ -62,7 +62,6 @@ const PAGE_EVENTS: readonly PageEvent[] = ["opened", "editor", "chat", "mcp"];
 export type Failure = "chatFailed" | "mcpRefused";
 const FAILURES: readonly Failure[] = ["chatFailed", "mcpRefused"];
 
-/** Everything a day counts. */
 type DayCount = PageEvent | Failure;
 const DAY_COUNTS: readonly DayCount[] = [...PAGE_EVENTS, ...FAILURES];
 

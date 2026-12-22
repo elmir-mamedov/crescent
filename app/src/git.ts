@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { run } from "./child.js";
 
-/** Whether a command runs and exits 0. */
 function succeeds(cmd: string, args: string[], cwd?: string): Promise<boolean> {
   return run(cmd, args, { cwd }).then(
     () => true,

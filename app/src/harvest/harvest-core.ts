@@ -8,7 +8,6 @@ import type { NormalizedTurn, Session } from "./transcript-types.js";
 export type NonKb25Mode = "off" | "redacted" | "full";
 
 export interface HarvestConfig {
-  /** Absolute path to the KB25 repo root. */
   repoRoot: string;
   nonKb25Mode: NonKb25Mode;
 }

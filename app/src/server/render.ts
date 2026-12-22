@@ -29,7 +29,6 @@ function markFresh(nodes: PageNode[], seenIds: ReadonlySet<string>): void {
   }
 }
 
-/** Depth-first search for a node by slug within a (possibly nested) tree. */
 function findNode(nodes: PageNode[], slug: string): PageNode | null {
   for (const n of nodes) {
     if (n.slug === slug) return n;
@@ -80,7 +79,6 @@ export function makeRender({ siteTitle, content, git, seen, pageCounter }: Site)
     await seen.add(node.id);
   }
 
-  /** Best-effort git commit date+time for a file; falls back to null. */
   async function gitUpdated(fsPath: string): Promise<string | null> {
     if (!(await git.hasGit())) return null;
     try {

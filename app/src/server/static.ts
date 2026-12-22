@@ -33,7 +33,6 @@ export const PUBLIC_FILES = [
   "kb25.svg",
 ];
 
-/** True when `child` resolves to `parent` itself or a path beneath it (no traversal). */
 function isInsideDir(parent: string, child: string): boolean {
   const rel = path.relative(parent, child);
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));

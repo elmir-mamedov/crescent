@@ -16,7 +16,6 @@ export type EventSource = "transcript" | "mcp";
 
 /** Per-task token / model / client rollup, summed over the task's assistant turns. */
 export interface TaskUsage {
-  /** Number of assistant turns in the task. */
   turns: number;
   inputTokens: number;
   outputTokens: number;
@@ -63,7 +62,6 @@ export interface HarvestEventBase {
   isSidechain?: boolean;
 }
 
-/** A whole task: its opening prompt, span, and token/model rollup. */
 export interface TaskEvent extends HarvestEventBase {
   kind: "task";
   promptText: string;

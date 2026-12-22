@@ -330,7 +330,6 @@ async function ensureSettings() {
   return kbDir;
 }
 
-/** Replace the `key=` line in KB25_HOME/.env. */
 function setEnvValue(key, value) {
   const lines = fs.readFileSync(p.envFile, "utf8").split(/\r?\n/);
   const pattern = new RegExp(`^\\s*${key}\\s*=`);
@@ -551,7 +550,6 @@ function disconnectClaudeDesktop() {
   fs.writeFileSync(CLAUDE_DESKTOP_CONFIG, `${JSON.stringify(config, null, 2)}\n`);
 }
 
-/** Run the Claude Code CLI; its stdout, or null when it is missing or fails. */
 function claude(args) {
   try {
     const options = { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 };
@@ -564,7 +562,6 @@ function claude(args) {
   }
 }
 
-/** Whether Claude Code has this install's MCP server under `name`. */
 function claudeCodeHas(name) {
   return Boolean(claude(["mcp", "get", name])?.includes(p.mcp));
 }

@@ -25,9 +25,7 @@ export interface RawUsage {
  */
 export interface RawContentBlock {
   type: "text" | "thinking" | "tool_use" | "tool_result" | (string & {});
-  // text
   text?: string;
-  // thinking
   thinking?: string;
   // tool_use
   id?: string;
@@ -75,7 +73,6 @@ export type TurnRole = "user" | "assistant";
 /** How a user turn relates to the conversation flow. */
 export type UserKind = "prompt" | "tool_result" | "empty";
 
-/** A tool invocation extracted from an assistant turn. */
 export interface ToolUse {
   id: string;
   name: string;
@@ -124,9 +121,7 @@ export interface NormalizedTurn {
 export interface Session {
   sessionId: string;
   filePath: string;
-  /** Turns in file order, which is chronological. */
   turns: NormalizedTurn[];
-  /** uuid -> turn. */
   byUuid: Map<string, NormalizedTurn>;
   /** parentUuid -> child uuids, in file order. */
   childrenOf: Map<string, string[]>;

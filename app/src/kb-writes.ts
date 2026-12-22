@@ -174,7 +174,6 @@ export function makeKbWrites({ content, git, via, log = silentLog, pageWritten =
       );
     },
 
-    /** Replace a page's whole source. Null when the page does not exist. */
     async updatePage(slug: string, raw: string): Promise<Written<RawPage> | null> {
       const page = await content.updateRaw(slug, raw);
       if (!page) return null;

@@ -35,7 +35,6 @@ export interface NotePageGroup {
   notes: IndexedNote[];
 }
 
-/** Headline counts for a set of notes. */
 export interface NoteSummary {
   total: number;
   /** How many distinct pages carry at least one of them. */

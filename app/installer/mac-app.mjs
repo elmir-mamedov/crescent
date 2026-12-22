@@ -100,7 +100,6 @@ ${start.map((arg) => `    <string>${xml(arg)}</string>`).join("\n")}
 `;
 }
 
-/** Build an .icns from a PNG with the stock sips and iconutil. */
 function writeIcon(source, icnsPath) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "kb25-icon-"));
   const iconset = path.join(tmp, "AppIcon.iconset");

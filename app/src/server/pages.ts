@@ -17,7 +17,6 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
   const { siteTitle, content, git, writes } = ctx;
   const { renderEditPage, renderPage, renderSystemNotice, spaceChrome } = ctx.render;
 
-  /** True when the slug resolves to a folder (a pure container with no body). */
   async function slugIsFolder(slug: string): Promise<boolean> {
     const page = await content.load(slug);
     return page ? isFolderPage(page.data) : false;
@@ -396,7 +395,6 @@ export function registerPageRoutes(app: FastifyInstance, ctx: ServerContext): vo
     return reply.redirect(destination, 303);
   });
 
-  // Any page by slug (supports nested paths).
   app.get("/*", async (req, reply) => {
     const slug = (req.params as { "*": string })["*"] ?? "";
     const { status, html } = await renderPage(slug, { visit: true });

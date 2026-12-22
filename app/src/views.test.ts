@@ -208,7 +208,6 @@ function labelsView(overrides: Partial<LabelsDashboardView> = {}): LabelsDashboa
 test("issue #1: page view carries the edit link + Cmd/Ctrl+E shortcut", () => {
   const html = layout(pageView());
   assert.match(html, /href="\/_edit\/kb25\/notes" data-edit-link/);
-  // The shortcut script targets the edit link and binds the E key.
   assert.match(html, /querySelector\("\[data-edit-link\]"\)/);
   assert.match(html, /key\.toLowerCase\(\) !== "e"/);
 });
@@ -624,7 +623,6 @@ test("folderLayout lists children and offers create/rename, but no Edit/Download
       ],
     })
   );
-  // Contents listing with links to each child.
   assert.match(html, /href="\/kb25\/box\/sub">Sub<\/a>/);
   assert.match(html, /href="\/kb25\/box\/note">Note<\/a>/);
   // Create-inside + rename controls, both opening the folder dialog.
@@ -667,7 +665,6 @@ test("TODO #1: each space card carries a ⋯ menu with Rename, Archive, Delete",
     html,
     /action="\/_rename-space">[\s\S]*?name="key"[^>]*value="kb25"[\s\S]*?name="title"[^>]*value="KB25"/
   );
-  // Archive the whole space.
   assert.match(
     html,
     /action="\/_archive-space">[\s\S]*?value="kb25"[\s\S]*?<button type="submit">Archive<\/button>/
@@ -714,7 +711,6 @@ test("TODO #1: confirmDelete renders a scary confirmation posting to _delete-spa
     html,
     /action="\/_delete-space\/kb25">[\s\S]*?<button class="button danger" type="submit">Delete space<\/button>/
   );
-  // Cancel bails back to the grid.
   assert.match(html, /href="\/">Cancel<\/a>/);
 });
 
@@ -2020,7 +2016,6 @@ test("feedback #33: a page with a diagram gets the viewer that opens it large", 
   assert.match(script, /stage\.setPointerCapture\(event\.pointerId\);/);
   assert.match(html, /\.mermaid-frame > pre\.mermaid:not\(\[data-processed\]\) \+ \.diagram-expand\{display:none\}/);
 
-  // No diagram, no viewer.
   const plain = layout(pageView());
   assert.doesNotMatch(plain, /data-diagram-viewer/);
   assert.doesNotMatch(plain, /data-diagram-expand-template/);
@@ -2055,7 +2050,6 @@ const IMAGE_PAGE = '<p>Before.</p>\n<p><img src="/kb25/_assets/plot.png" alt="A 
 test("feedback #79: a page's image opens large in the diagram viewer, to zoom and drag about", () => {
   const html = layout(pageView({ contentHtml: IMAGE_PAGE }));
   assert.match(html, /<dialog class="diagram-viewer" data-diagram-viewer tabindex="-1" aria-label="Diagram">/);
-  // Without a diagram, no Mermaid.
   assert.doesNotMatch(html, /\/_vendor\/mermaid\/mermaid\.min\.js/);
 
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
@@ -2076,7 +2070,6 @@ test("feedback #79: a page's image opens large in the diagram viewer, to zoom an
   assert.match(html, /\.prose img\[data-image-open\]\{cursor:zoom-in\}/);
   assert.match(html, /:root\[data-theme="dark"\] :is\(\.prose,\.diagram-viewer-canvas\) img\{background:#f0f3f6/);
 
-  // No image and no diagram, no viewer.
   assert.doesNotMatch(layout(pageView()), /data-diagram-viewer/);
 });
 
@@ -3600,7 +3593,6 @@ test("manage labels: a create form, then one row per label with rename, colour a
   assert.match(draft, /action="\/_labels\/update"/);
   assert.match(draft, /<input type="hidden" name="name" value="Draft" \/>/);
   assert.match(draft, /<input type="text" name="newName" value="Draft"/);
-  // The current colour is the checked swatch.
   assert.match(draft, /name="newColor" value="yellow" checked/);
   assert.equal(draft.match(/ checked/g)?.length, 1);
   assert.match(draft, /<button type="button" class="button danger label-delete" data-label-delete data-label-name="Draft" data-label-pages="2 pages">Delete<\/button>/);
@@ -3628,7 +3620,6 @@ test("feedback #36: a label's Delete asks in a dialog, which then deletes it", (
   assert.match(script, /text\.textContent =/);
   assert.match(script, /confirmDelete\.showModal\(\);/);
 
-  // No labels, nothing to delete.
   assert.doesNotMatch(labelsDashboardLayout(labelsView({ known: [] })), /<dialog class="label-dialog label-delete-dialog"/);
 });
 

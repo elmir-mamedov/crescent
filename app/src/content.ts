@@ -33,7 +33,6 @@ export interface PageNode {
    * section. Only folders show the folder icon and render as a contents listing.
    */
   isFolder: boolean;
-  /** True when the backing page has archived: true in frontmatter. */
   archived: boolean;
   archivedAt?: string;
   /**
@@ -93,7 +92,6 @@ export interface ArchiveMutation {
 
 export interface CreatePageMutation {
   slug: string;
-  /** The stable page id written into the new page's frontmatter. */
   id: string;
   fsPath: string;
   /** When a leaf parent was promoted to a section, the paths the commit must cover. */
@@ -126,9 +124,7 @@ export interface MoveMutation {
 }
 
 export interface BatchMoveMutation {
-  /** Sources that moved, in the order they were processed. */
   moves: MoveMutation[];
-  /** Sources that could not be moved, with the reason. */
   failures: { slug: string; error: string }[];
   /** Union of every filesystem path touched across all moves, deduped. */
   changedFsPaths: string[];
@@ -157,10 +153,6 @@ export interface DeleteSpaceMutation {
   dir: string;
 }
 
-/**
- * The content layer. Everything reads from a single folder of markdown files —
- * the same folder the MCP server will write to in a later step.
- */
 export class Content {
   /**
    * Read+parse cache keyed by absolute file path and invalidated whenever the
@@ -178,12 +170,10 @@ export class Content {
     this.root = path.resolve(root);
   }
 
-  /** Build the navigation tree by walking the folder. */
   async tree(filter: TreeFilter = "live"): Promise<PageNode[]> {
     return this.walk(this.root, "", filter);
   }
 
-  /** The space a slug belongs to: its first path segment ("" for the root). */
   spaceKeyOf(slug: string): string {
     return cleanSlug(slug).split("/")[0] ?? "";
   }
@@ -472,7 +462,6 @@ export class Content {
     this.parseCache.delete(fsPath);
   }
 
-  /** Load and parse a page by slug. */
   async load(slug: string): Promise<LoadedPage | null> {
     const fsPath = await this.resolve(slug);
     if (!fsPath) return null;
@@ -481,7 +470,6 @@ export class Content {
     return { slug: cleanSlug(slug), data: parsed.data, body: parsed.body, fsPath };
   }
 
-  /** Load the original markdown document, including frontmatter. */
   async loadRaw(slug: string): Promise<RawPage | null> {
     const fsPath = await this.resolve(slug);
     if (!fsPath) return null;
@@ -489,7 +477,6 @@ export class Content {
     return { slug: cleanSlug(slug), raw, fsPath };
   }
 
-  /** Validate and replace the original markdown document for an existing page. */
   async updateRaw(slug: string, raw: string): Promise<RawPage | null> {
     const fsPath = await this.resolve(slug);
     if (!fsPath) return null;
@@ -554,8 +541,6 @@ export class Content {
     return { slug: cleanSlug(slug), raw: next, fsPath, idPreserved };
   }
 
-  /** Create a root-level draft page with a unique slug. */
-  /** Create an untitled draft page inside a space/section (or root when parent is ""). */
   async createDraft(parentSlug = ""): Promise<CreatePageMutation> {
     const cleanParent = cleanSlug(parentSlug);
     if (!cleanParent) {
@@ -591,7 +576,6 @@ export class Content {
       : { slug, id, fsPath };
   }
 
-  /** Create a finished page from a title and body inside a space/section (or root when parent is ""). */
   async createPage(
     parentSlug: string,
     title: string,
@@ -800,7 +784,6 @@ export class Content {
     return path.dirname(dir) === this.root ? dir : null;
   }
 
-  /** Create a new space: a top-level folder with an index.md home page. */
   async createSpace(title: string): Promise<CreatePageMutation> {
     const trimmed = title.trim();
     if (!trimmed) {
@@ -921,7 +904,6 @@ export class Content {
     return { key: clean, title, dir };
   }
 
-  /** Return deletion impact without mutating the filesystem. */
   async deletePreview(slug: string): Promise<DeletePreview | null> {
     const clean = cleanSlug(slug);
     if (clean === "") {
@@ -945,7 +927,6 @@ export class Content {
     };
   }
 
-  /** Permanently delete a page or section subtree from the knowledge base. */
   async deletePage(slug: string): Promise<DeleteMutation | null> {
     const preview = await this.deletePreview(slug);
     if (!preview) return null;
@@ -1528,7 +1509,6 @@ export class Content {
     };
   }
 
-  /** Promote a leaf page into a section: create its folder and move it to index.md. */
   private async applyPromotion(conversion: LeafPromotion): Promise<void> {
     await fs.mkdir(conversion.dir);
     await fs.rename(conversion.from, conversion.to);
@@ -1675,7 +1655,6 @@ function cleanSlug(slug: string): string {
   return slug.replace(/^\/+|\/+$/g, "");
 }
 
-/** The parent slug of a page slug ("" for a space key). */
 function parentSlugOf(slug: string): string {
   return cleanSlug(slug).split("/").slice(0, -1).join("/");
 }
@@ -1713,7 +1692,6 @@ function compareNodes(a: PageNode, b: PageNode): number {
   return a.title.localeCompare(b.title);
 }
 
-/** Depth-first flatten of a navigation tree, parents before their children. */
 export function flatten(nodes: PageNode[]): PageNode[] {
   return nodes.flatMap((node) => [node, ...flatten(node.children)]);
 }
@@ -1741,7 +1719,6 @@ export function isFolderPage(data: Frontmatter): boolean {
   return data.type === "folder";
 }
 
-/** A page's tidied label list for its tree node, or undefined when it has none. */
 function nodeLabels(data: Frontmatter): string[] | undefined {
   const labels = cleanLabelNames(data.labels ?? []);
   return labels.length ? labels : undefined;

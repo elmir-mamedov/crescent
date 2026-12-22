@@ -113,7 +113,6 @@ export interface ThreadSummary {
   engine: EngineId;
 }
 
-/** An image attached to a message, as it arrives. */
 export interface IncomingImage {
   name: string;
   type: string;
