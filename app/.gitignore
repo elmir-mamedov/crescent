@@ -1,6 +1,5 @@
 node_modules/
 dist/
-var/
 *.log
 .DS_Store
 shell/build/
