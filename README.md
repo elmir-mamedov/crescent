@@ -31,7 +31,7 @@ and Claude Code can work with the same pages through an MCP connection.
 - **Space instructions.** Each space can carry standing instructions (such as
   language, tone or format) that the chat and other AI clients follow when
   they write there.
-- **Light and dark themes.**
+- **Light and dark themes,** each in a choice of eight colors.
 
 ## Requirements
 
