@@ -10,7 +10,6 @@
     "dev": "tsx watch src/server.ts",
     "dev:reset": "tsx src/dev-reset.ts",
     "mcp": "tsx src/mcp.ts",
-    "harvest": "tsx src/harvest/harvest.ts",
     "migrate:ids": "tsx src/migrate-ids.ts",
     "start": "tsx src/server.ts",
     "app:install": "node scripts/install-app.mjs",
