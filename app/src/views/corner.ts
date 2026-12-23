@@ -191,15 +191,18 @@ const QUIT_DIALOG = `<dialog class="help-dialog" data-quit-dialog tabindex="-1">
   </form>
 </dialog>`;
 
-/** Speech bubble in the top-right corner that opens the feedback dialog. */
+/**
+ * The bug in the top-right corner that opens the feedback dialog. Not a speech
+ * bubble, which people took for the chat.
+ */
 const FEEDBACK_BUTTON = `<button type="button" class="feedback-button" data-feedback-open aria-label="Send feedback" title="Send feedback — report a bug or suggest an idea to the crescent developer">
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7.5" y="8" width="9" height="12.5" rx="4.5" /><path d="M9 8.6V7.5a3 3 0 0 1 6 0v1.1M9.6 5L8 3.2M14.4 5L16 3.2M7.5 14.2h-4M20.5 14.2h-4M7.9 11L4.6 9M16.1 11l3.3-2M7.9 17.4l-3.3 2.3M16.1 17.4l3.3 2.3M12 13v7.5" /></svg>
   </button>`;
 
 /**
  * The feedback dialog, from @elmir-mamedov/feedback (served at /_vendor/feedback
  * by server/static.ts). It draws itself in a shadow root in KB25's colours (see the
- * --feedback-* properties in STYLES) and opens from the corner's speech bubble.
+ * --feedback-* properties in STYLES) and opens from the corner's bug button.
  * GET /_feedback supplies what only the server knows, asked once per opening;
  * POST /_feedback takes the report (feedback.ts).
  */
