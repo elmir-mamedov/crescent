@@ -6,6 +6,7 @@ import Fastify from "fastify";
 import { Content } from "./content.js";
 import { WIDGET_SIZE_LIMIT, registerWidgetRoutes } from "./server/widgets.js";
 import { makeTempKb, trySymlink } from "./test-helpers.js";
+import { DEFAULT_THEME_COLOR, THEME_COLORS, accentOf } from "./views/theme.js";
 import { WIDGETS_SCRIPT, WIDGET_VARIABLES, widgetDocument } from "./views/widgets.js";
 
 /** A server with only the widget route, on a throwaway KB with one space, "Docs". */
@@ -51,6 +52,15 @@ test("widgetDocument: every variable agents are told of is set, in both themes",
   assert.doesNotMatch(html, /undefined/);
   assert.match(light, /color-scheme:light/);
   assert.match(dark, /color-scheme:dark/);
+});
+
+test("widgetDocument: every theme color but the default swaps the accent, in both themes", () => {
+  const html = widgetDocument("");
+  for (const color of THEME_COLORS.filter((color) => color !== DEFAULT_THEME_COLOR)) {
+    const { dark, light } = { dark: accentOf(color, "dark"), light: accentOf(color, "light") };
+    assert.ok(html.includes(`\n:root[data-color="${color}"]{--kb-accent:${dark.accent};}`), color);
+    assert.ok(html.includes(`\n:root[data-theme="light"][data-color="${color}"]{--kb-accent:${light.accent};}`), color);
+  }
 });
 
 test("embed route: a widget comes as a sandboxed, offline page, preamble first", async () => {
@@ -139,7 +149,7 @@ type Message = { data: unknown; source: unknown };
  * window that records what the page posts it.
  */
 function pageRig(count: number) {
-  const root = { dataset: { theme: "dark" } as Record<string, string> };
+  const root = { dataset: { theme: "dark", color: "pink" } as Record<string, string> };
   type Frame = {
     style: Record<string, string>;
     loading: string;
@@ -197,8 +207,9 @@ function pageRig(count: number) {
     }
   );
   const from = (frame: (typeof frames)[number], data: unknown) => onMessage({ data, source: frame.contentWindow });
-  const switchTheme = (theme: string) => {
+  const switchTheme = (theme: string, color = root.dataset.color) => {
     root.dataset.theme = theme;
+    root.dataset.color = color;
     onTheme();
   };
   return {
@@ -214,11 +225,13 @@ function pageRig(count: number) {
 test("WIDGETS_SCRIPT: a frame that starts is told the theme, and again when it changes", () => {
   const rig = pageRig(2);
   rig.from(rig.frames[0], { kb25: "ready" });
-  assert.deepEqual(rig.frames[0].posted, [{ kb25: "theme", theme: "dark" }]);
+  assert.deepEqual(rig.frames[0].posted, [{ kb25: "theme", theme: "dark", color: "pink" }]);
   assert.deepEqual(rig.frames[1].posted, []);
   rig.switchTheme("light");
-  assert.deepEqual(rig.frames[0].posted.at(-1), { kb25: "theme", theme: "light" });
-  assert.deepEqual(rig.frames[1].posted, [{ kb25: "theme", theme: "light" }]);
+  assert.deepEqual(rig.frames[0].posted.at(-1), { kb25: "theme", theme: "light", color: "pink" });
+  assert.deepEqual(rig.frames[1].posted, [{ kb25: "theme", theme: "light", color: "pink" }]);
+  rig.switchTheme("light", "green");
+  assert.deepEqual(rig.frames[0].posted.at(-1), { kb25: "theme", theme: "light", color: "green" });
 });
 
 test("WIDGETS_SCRIPT: a frame is shown once it loads or speaks, not before", () => {
@@ -283,7 +296,7 @@ test("WIDGETS_SCRIPT: a print loads every frame in the light theme, and waits fo
   const ready = rig.print(true).then(() => (printed = true));
   for (const frame of rig.frames) {
     assert.equal(frame.loading, "eager");
-    assert.deepEqual(frame.posted.at(-1), { kb25: "theme", theme: "light" });
+    assert.deepEqual(frame.posted.at(-1), { kb25: "theme", theme: "light", color: "pink" });
   }
   rig.from(rig.frames[0], { kb25: "themed", theme: "light" });
   rig.from(rig.frames[1], { kb25: "themed", theme: "dark" }); // an answer to an older message
@@ -293,7 +306,7 @@ test("WIDGETS_SCRIPT: a print loads every frame in the light theme, and waits fo
   await ready;
   assert.equal(printed, true);
   await rig.print(false);
-  for (const frame of rig.frames) assert.deepEqual(frame.posted.at(-1), { kb25: "theme", theme: "dark" });
+  for (const frame of rig.frames) assert.deepEqual(frame.posted.at(-1), { kb25: "theme", theme: "dark", color: "pink" });
 });
 
 test("the rules agents are given name every theme variable a widget has, and no other", async () => {

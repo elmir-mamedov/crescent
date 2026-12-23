@@ -2,6 +2,7 @@ import { desktop } from "./config.js";
 import { SIDEBAR_STATE_SCRIPT } from "./sidebar.js";
 import { STYLES } from "./styles.js";
 import { PAGE_NAV_STATE_SCRIPT } from "./tabs.js";
+import { DEFAULT_THEME_COLOR, THEME_COLORS } from "./theme.js";
 
 /**
  * The <head> every page shares, and the scripts in it, which run before the body
@@ -13,7 +14,7 @@ import { PAGE_NAV_STATE_SCRIPT } from "./tabs.js";
  * The shared document <head>: theming meta, favicons, the inlined stylesheet, the
  * FOUC-safe theme script, whether the sidebar is hidden (SIDEBAR_STATE_SCRIPT),
  * and whether Back and Forward have anywhere to go (PAGE_NAV_STATE_SCRIPT). The theme script sets `data-theme` on <html> before the
- * body paints (from localStorage, else the OS preference) and wires the toggle.
+ * body paints (from localStorage, else the OS preference) and wires the gear's choices.
  * `extra` is for head markup only some pages need, such as KaTeX's stylesheet
  * or SIDEBAR_RENDER_HOLD.
  */
@@ -111,8 +112,9 @@ const QUIT_SCRIPT = `
  * Applies the color theme and keeps it in sync. Runs in <head> before first
  * paint so there is no flash of the wrong theme: it reads the saved preference
  * (`kb:theme`), falling back to dark, KB25's default whatever the OS uses, and
- * sets `data-theme` on <html>. A single delegated click handler flips + persists the
- * theme for any `[data-theme-toggle]` button on the page, and re-renders Mermaid
+ * sets `data-theme` on <html>. The theme's color goes the same way, from
+ * `kb:color` to `data-color`. A single delegated handler wears and saves what is
+ * picked in the corner's gear (theme.ts), and a new theme re-renders Mermaid
  * diagrams (if present) so they re-color live. A page Back or Forward puts back
  * from the back/forward cache wears the saved theme too, not the one it was
  * left in (feedback #129).
@@ -120,30 +122,42 @@ const QUIT_SCRIPT = `
 const THEME_SCRIPT = `
 (() => {
   const KEY = "kb:theme";
+  const COLOR_KEY = "kb:color";
+  const COLORS = ${JSON.stringify(THEME_COLORS)};
   const root = document.documentElement;
-  const read = () => { try { return localStorage.getItem(KEY); } catch (e) { return null; } };
+  const read = (key) => { try { return localStorage.getItem(key); } catch (e) { return null; } };
+  const save = (key, value) => { try { localStorage.setItem(key, value); } catch (e) {} };
   const effective = () => {
-    const s = read();
+    const s = read(KEY);
     return s === "light" || s === "dark" ? s : "dark";
   };
   const apply = (theme) => {
     root.dataset.theme = theme;
     if (typeof window.__renderMermaid === "function") window.__renderMermaid();
   };
+  const effectiveColor = () => {
+    const s = read(COLOR_KEY);
+    return COLORS.includes(s) ? s : "${DEFAULT_THEME_COLOR}";
+  };
+  root.dataset.color = effectiveColor();
   apply(effective());
-  document.addEventListener("click", (event) => {
-    const target = event.target;
-    const btn = target && target.closest ? target.closest("[data-theme-toggle]") : null;
-    if (!btn) return;
-    event.preventDefault();
-    const next = root.dataset.theme === "dark" ? "light" : "dark";
-    try { localStorage.setItem(KEY, next); } catch (e) {}
-    apply(next);
+  document.addEventListener("change", (event) => {
+    const input = event.target;
+    if (!input || !input.matches) return;
+    if (input.matches("[data-theme-choice]")) {
+      save(KEY, input.value);
+      apply(input.value);
+    } else if (input.matches("[data-theme-color]")) {
+      save(COLOR_KEY, input.value);
+      root.dataset.color = input.value;
+    }
   });
   // Put back from the back/forward cache, a page wears the theme it was
   // left in, though it may have been switched since on another page.
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted && root.dataset.theme !== effective()) apply(effective());
+    if (!event.persisted) return;
+    if (root.dataset.color !== effectiveColor()) root.dataset.color = effectiveColor();
+    if (root.dataset.theme !== effective()) apply(effective());
   });
 })();
 `;
