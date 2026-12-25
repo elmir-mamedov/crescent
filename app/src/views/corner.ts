@@ -4,30 +4,19 @@ import { changeCursor, desktop } from "./config.js";
 import { dashboardsHref, escapeHtml, galleryHref } from "./html.js";
 import { SIDEBAR_SHOW_BUTTON } from "./sidebar.js";
 import { TELEMETRY_CARD, TELEMETRY_DIALOG, TELEMETRY_HELP_SECTION, TELEMETRY_SCRIPT } from "./telemetry.js";
+import { SETTINGS_SCRIPT, settingsMenu } from "./theme.js";
 
 /**
  * The tools pinned to the top-right corner of every page (Show sidebar, chat,
- * gallery, space instructions, dashboards, theme, feedback, help and Quit),
+ * gallery, space instructions, dashboards, settings, feedback, help and Quit),
  * their dialogs and scripts, and the cards that say an update is out, that the
  * KB changed under the page, or that ask about usage statistics.
  */
 
 /**
- * Sun/moon button that flips the color theme. Which glyph shows is decided in
- * CSS from the root `data-theme`; the click is handled by the delegated listener
- * in `THEME_SCRIPT`, so this markup needs no per-page script of its own.
- */
-export function themeToggle(): string {
-  return `<button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle dark mode" title="Toggle dark mode">
-    <svg class="theme-icon icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
-    <svg class="theme-icon icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
-  </button>`;
-}
-
-/**
  * The corner's links to pages: Gallery, Space instructions and Dashboards. The
- * one whose page is open wears the open chat button's blue, so the corner shows
- * where the reader is (feedback #95); theme and feedback are actions, not
+ * one whose page is open wears the open chat button's look, so the corner shows
+ * where the reader is (feedback #95); settings and feedback are actions, not
  * pages, and never do.
  */
 export type CornerPage = "gallery" | "instructions" | "dashboards";
@@ -82,7 +71,7 @@ function galleryLink(spaceKey: string, here?: CornerHere): string {
 }
 
 /**
- * Chat + dashboard + theme toggle + Help pinned to the top-right corner, with
+ * Chat + dashboard + settings + Help pinned to the top-right corner, with
  * the chat drawer the first of them opens.
  *
  * `follow`: the page reloads when the KB changes under it (CHANGES_SCRIPT). The
@@ -109,7 +98,7 @@ export function sessionCorner(
     ${galleryLink(spaceKey, here)}
     ${instructionsLink(spaceKey, here)}
     ${dashboardLink(spaceKey, here)}
-    ${themeToggle()}
+    ${settingsMenu()}
     ${FEEDBACK_BUTTON}
     <button type="button" class="button secondary" data-help-open>Help</button>
     ${desktop ? QUIT_BUTTON : ""}
@@ -117,6 +106,7 @@ export function sessionCorner(
 <div class="update-card" data-update role="status" aria-live="polite" hidden></div>
 ${chatDrawer(chatSlug)}
 <script>${CHAT_SCRIPT}</script>
+<script>${SETTINGS_SCRIPT}</script>
 ${HELP_DIALOG}${desktop ? QUIT_DIALOG : ""}
 <script>${HELP_SCRIPT}</script>
 <script>${UPDATE_SCRIPT}</script>${changesCard ? `\n${changesCard}` : ""}
@@ -134,7 +124,7 @@ const HELP_DIALOG = `<dialog class="help-dialog" data-help-dialog tabindex="-1">
   </form>
   <section class="help-section">
     <h3>About crescent</h3>
-    <p>crescent is a lean Markdown knowledge base. Content is organized into <strong>spaces</strong> &mdash; the top-level containers shown on the home page &mdash; and each space holds a tree of pages in the sidebar. Open any page and press <strong>Edit</strong> to change its Markdown; every save is committed to Git automatically. Drag pages in the sidebar to re-organize them: drop a page <em>onto</em> another one to nest it inside, or onto the line that appears <em>between</em> two pages to put it there &mdash; including the line at the top level, which lifts a child page back out to the space root. To keep several pages open at once, <kbd>&#8984;</kbd>/<kbd>Ctrl</kbd>-click a page in the sidebar, or any link to one: each opens in a <strong>tab</strong> along the top, and the button at its left end closes all but the one you are on. The arrows at the top left go back and forward between the pages you have opened, as in a browser. The panel button at the top right of the sidebar hides it, to give the page, and the chat beside it, the whole window; the same button in the corner brings it back, and crescent remembers which you chose. A page in a tab, like each of the last few pages you read, opens again where you left it. Use the <strong>&ctdot;</strong> menu next to a page to add a child, edit, download, label, copy its link, mark it unread, or delete it. <strong>Labels</strong> are coloured markers such as &ldquo;Draft&rdquo; or &ldquo;Needs review&rdquo;; they show as chips at the top of a page, and the <strong>Dashboards</strong> button in the corner lists and searches pages by label. The <strong>Gallery</strong> button beside the chat shows every image in the space and uploads new ones; to put one on a page, write <code>![](_assets/name.png)</code> in the page's Markdown. A glowing blue dot beside a page in the sidebar means it is new and has not been opened yet, whether an agent or a person added it; a ring on a closed group means such a page is inside. Opening the page clears it; to put it back, choose <strong>Mark as unread</strong> in the page's <strong>&ctdot;</strong> menu. <strong>Folders</strong> are pure containers &mdash; they hold pages and other folders but have no content of their own, so you rename them instead of editing them.</p>
+    <p>crescent is a lean Markdown knowledge base. Content is organized into <strong>spaces</strong> &mdash; the top-level containers shown on the home page &mdash; and each space holds a tree of pages in the sidebar. Open any page and press <strong>Edit</strong> to change its Markdown; every save is committed to Git automatically. Drag pages in the sidebar to re-organize them: drop a page <em>onto</em> another one to nest it inside, or onto the line that appears <em>between</em> two pages to put it there &mdash; including the line at the top level, which lifts a child page back out to the space root. To keep several pages open at once, <kbd>&#8984;</kbd>/<kbd>Ctrl</kbd>-click a page in the sidebar, or any link to one: each opens in a <strong>tab</strong> along the top, and the button at its left end closes all but the one you are on. The arrows at the top left go back and forward between the pages you have opened, as in a browser. The panel button at the top right of the sidebar hides it, to give the page, and the chat beside it, the whole window; the same button in the corner brings it back, and crescent remembers which you chose. A page in a tab, like each of the last few pages you read, opens again where you left it. Use the <strong>&ctdot;</strong> menu next to a page to add a child, edit, download, label, copy its link, mark it unread, or delete it. <strong>Labels</strong> are coloured markers such as &ldquo;Draft&rdquo; or &ldquo;Needs review&rdquo;; they show as chips at the top of a page, and the <strong>Dashboards</strong> button in the corner lists and searches pages by label. The <strong>Gallery</strong> button beside the chat shows every image in the space and uploads new ones; to put one on a page, write <code>![](_assets/name.png)</code> in the page's Markdown. A glowing dot beside a page in the sidebar means it is new and has not been opened yet, whether an agent or a person added it; a ring on a closed group means such a page is inside. Opening the page clears it; to put it back, choose <strong>Mark as unread</strong> in the page's <strong>&ctdot;</strong> menu. <strong>Folders</strong> are pure containers &mdash; they hold pages and other folders but have no content of their own, so you rename them instead of editing them. The <strong>gear</strong> in the corner switches between the light and the dark theme, and changes the color of buttons, highlighted rows and links outside a page's text.</p>
   </section>
   <section class="help-section">
     <h3>Keyboard shortcuts</h3>
@@ -201,15 +191,18 @@ const QUIT_DIALOG = `<dialog class="help-dialog" data-quit-dialog tabindex="-1">
   </form>
 </dialog>`;
 
-/** Speech bubble in the top-right corner that opens the feedback dialog. */
+/**
+ * The bug in the top-right corner that opens the feedback dialog. Not a speech
+ * bubble, which people took for the chat.
+ */
 const FEEDBACK_BUTTON = `<button type="button" class="feedback-button" data-feedback-open aria-label="Send feedback" title="Send feedback — report a bug or suggest an idea to the crescent developer">
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7.5" y="8" width="9" height="12.5" rx="4.5" /><path d="M9 8.6V7.5a3 3 0 0 1 6 0v1.1M9.6 5L8 3.2M14.4 5L16 3.2M7.5 14.2h-4M20.5 14.2h-4M7.9 11L4.6 9M16.1 11l3.3-2M7.9 17.4l-3.3 2.3M16.1 17.4l3.3 2.3M12 13v7.5" /></svg>
   </button>`;
 
 /**
  * The feedback dialog, from @elmir-mamedov/feedback (served at /_vendor/feedback
  * by server/static.ts). It draws itself in a shadow root in KB25's colours (see the
- * --feedback-* properties in STYLES) and opens from the corner's speech bubble.
+ * --feedback-* properties in STYLES) and opens from the corner's bug button.
  * GET /_feedback supplies what only the server knows, asked once per opening;
  * POST /_feedback takes the report (feedback.ts).
  */

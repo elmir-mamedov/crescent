@@ -1,4 +1,5 @@
 import { themeColors } from "./styles.js";
+import { DEFAULT_THEME_COLOR, THEME_COLORS, accentOf, type ThemeColor } from "./theme.js";
 
 /**
  * HTML widgets: figures an agent writes as an HTML file of their own under a
@@ -21,8 +22,8 @@ import { themeColors } from "./styles.js";
  *
  * - frame to page: `ready` once it starts, `height` whenever its height
  *   changes, `themed` once it has taken a theme;
- * - page to frame: `theme`, the one to wear, in answer to `ready` and whenever
- *   it changes.
+ * - page to frame: `theme`, the one to wear and its color, in answer to
+ *   `ready` and whenever either changes.
  */
 
 /**
@@ -36,7 +37,6 @@ const WIDGET_COLORS: Record<string, string> = {
   "--kb-muted": "muted",
   "--kb-line": "line",
   "--kb-surface": "code-bg",
-  "--kb-accent": "accent",
   "--kb-on-accent": "on-accent",
   "--kb-red": "label-red-dot",
   "--kb-orange": "label-orange-dot",
@@ -51,12 +51,24 @@ const WIDGET_COLORS: Record<string, string> = {
 };
 
 /** The variables' names, for the rules agents are given. */
-export const WIDGET_VARIABLES = [...Object.keys(WIDGET_COLORS), "--kb-font", "--kb-mono"];
+export const WIDGET_VARIABLES = [...Object.keys(WIDGET_COLORS), "--kb-accent", "--kb-font", "--kb-mono"];
+
+function accentBlock(color: ThemeColor, theme: "light" | "dark"): string {
+  return `--kb-accent:${accentOf(color, theme).accent};`;
+}
+
+/** The accent of every color but the default, which the theme blocks carry. */
+const ACCENT_RULES = THEME_COLORS.filter((color) => color !== DEFAULT_THEME_COLOR)
+  .map(
+    (color) => `:root[data-color="${color}"]{${accentBlock(color, "dark")}}
+:root[data-theme="light"][data-color="${color}"]{${accentBlock(color, "light")}}`
+  )
+  .join("\n");
 
 function themeBlock(theme: "light" | "dark"): string {
   const colors = themeColors(theme);
   const vars = Object.entries(WIDGET_COLORS).map(([name, token]) => `${name}:${colors[token]};`);
-  return `color-scheme:${theme}; ${vars.join(" ")}`;
+  return `color-scheme:${theme}; ${vars.join(" ")} ${accentBlock(DEFAULT_THEME_COLOR, theme)}`;
 }
 
 /**
@@ -71,6 +83,7 @@ const WIDGET_STYLES = `:root{${themeBlock("dark")}
 --kb-font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
 --kb-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
 :root[data-theme="light"]{${themeBlock("light")}}
+${ACCENT_RULES}
 :root:not([data-theme]){visibility:hidden}
 html,body{margin:0}
 body{font:16px/1.6 var(--kb-font); color:var(--kb-fg); background:transparent}
@@ -78,8 +91,8 @@ button,input,select,textarea{font:inherit}`;
 
 /**
  * The preamble's script: it takes the theme the page sends, setting
- * `data-theme` on <html> and firing `kb25-theme` on the window for a widget
- * that draws in script, and reports the height of <html> as it changes. A
+ * `data-theme` and `data-color` on <html> and firing `kb25-theme` on the
+ * window for a widget that draws in script, and reports the height of <html> as it changes. A
  * height of 0 is not reported, since that is a widget drawn with absolute
  * positions, which keeps the height its frame started at. Opened on its own,
  * with no page around it, the frame follows the system's theme; in a page
@@ -102,6 +115,7 @@ const WIDGET_SCRIPT = `(() => {
     const data = event.data;
     if (event.source !== page || !data || data.kb25 !== "theme") return;
     clearTimeout(fallback);
+    if (typeof data.color === "string") root.dataset.color = data.color;
     wear(data.theme);
     page.postMessage({ kb25: "themed", theme: root.dataset.theme }, "*");
   });
@@ -135,8 +149,8 @@ ${own}`;
 /**
  * The page's side, on a page that shows a widget: it sizes each frame to the
  * height the widget reports, up to MAX_HEIGHT, and tells each frame the theme
- * when it starts and whenever the reader switches it. A message counts only
- * from one of this page's own frames, found by the window it came from, since
+ * and its color when it starts and whenever the reader switches either. A
+ * message counts only from one of this page's own frames, found by the window it came from, since
  * a sandboxed frame's origin is opaque and names nothing.
  *
  * A frame stays hidden (styles.ts) until it is marked `is-loaded`, at its
@@ -161,7 +175,7 @@ export const WIDGETS_SCRIPT = `
   let printing = false;
   const theme = () => (printing || root.dataset.theme === "light" ? "light" : "dark");
   const tell = (frame) => {
-    if (frame.contentWindow) frame.contentWindow.postMessage({ kb25: "theme", theme: theme() }, "*");
+    if (frame.contentWindow) frame.contentWindow.postMessage({ kb25: "theme", theme: theme(), color: root.dataset.color }, "*");
   };
   const waiting = new Map();
 
@@ -184,7 +198,7 @@ export const WIDGETS_SCRIPT = `
     }
   });
 
-  new MutationObserver(() => frames().forEach(tell)).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  new MutationObserver(() => frames().forEach(tell)).observe(root, { attributes: true, attributeFilter: ["data-theme", "data-color"] });
 
   // A frame's load doesn't bubble, but the document sees it on the way down.
   const loaded = new WeakSet();

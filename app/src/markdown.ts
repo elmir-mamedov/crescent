@@ -142,7 +142,6 @@ function fragmentHref(fragment: string): string {
   return fragment ? "#" + encodeURIComponent(fragment) : "";
 }
 
-/** A page slug as a root-relative href, each segment encoded, plus a fragment. */
 function pageHref(slug: string, fragment = ""): string {
   const path = slug.split("/").map(encodeURIComponent).join("/");
   return "/" + path + fragmentHref(fragment);
@@ -783,7 +782,6 @@ function isWidgetSrc(src: string): boolean {
   return src.startsWith("_assets/") && isWidgetName(src.replace(/[?#].*$/, ""));
 }
 
-/** A percent-encoded path as it reads, or as it is when it does not decode. */
 function safeDecode(text: string): string {
   try {
     return decodeURIComponent(text);

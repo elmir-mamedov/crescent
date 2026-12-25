@@ -146,7 +146,6 @@ test("renameFolder changes the display name but keeps the slug stable", async ()
     const noop = await content.renameFolder(folder.slug, "Playbooks");
     assert.deepEqual(noop!.changedFsPaths, []);
 
-    // Guards: empty name and non-folder targets are rejected.
     await assert.rejects(() => content.renameFolder(folder.slug, "   "), /name is required/);
     const page = await content.createPage("docs", "Note", "# Note\n");
     await assert.rejects(() => content.renameFolder(page.slug, "X"), /Only folders/);
@@ -333,7 +332,6 @@ test("TODO #1: renameSpace edits the display name but keeps the key/URL", async 
     const noop = await content.renameSpace("docs", "Documentation");
     assert.deepEqual(noop!.changedFsPaths, []);
 
-    // Guards: empty name, nested slugs, and unknown spaces.
     await assert.rejects(() => content.renameSpace("docs", "   "), /name is required/);
     await assert.rejects(() => content.renameSpace("docs/child", "X"), /top-level space/);
     assert.equal(await content.renameSpace("ghost", "X"), null);
@@ -363,7 +361,6 @@ test("TODO #1: deleteSpace removes the whole space directory, git repo included"
     assert.equal(await pathExists(dir), false);
     assert.deepEqual(await content.spaces(), []);
 
-    // Guards: nested slugs / underscore helpers are rejected; unknown → null.
     await assert.rejects(() => content.deleteSpace("a/b"), /top-level space/);
     await assert.rejects(() => content.deleteSpace("_assets"), /top-level space/);
     assert.equal(await content.deleteSpace("ghost"), null);
@@ -853,7 +850,6 @@ test("movePage refuses to move a page between spaces", async () => {
       /cannot move between spaces/
     );
 
-    // Nothing moved.
     assert.equal(await pathExists(page.fsPath), true);
     assert.equal(await content.resolve("notes/deploy"), null);
   } finally {

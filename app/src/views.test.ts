@@ -34,6 +34,7 @@ import { MAX_ATTACHMENT_BYTES, MAX_DOCUMENT_BYTES, MAX_DOCUMENTS, MAX_IMAGES, MA
 import type { PageNode } from "./content.js";
 import type { IndexedNote } from "./note-index.js";
 import type { Section } from "./markdown.js";
+import { THEME_COLORS, accentOf } from "./views/theme.js";
 
 /** A leaf-page tree node fixture (fills in the required flags). */
 function node(overrides: Partial<PageNode> & Pick<PageNode, "slug" | "title">): PageNode {
@@ -208,7 +209,6 @@ function labelsView(overrides: Partial<LabelsDashboardView> = {}): LabelsDashboa
 test("issue #1: page view carries the edit link + Cmd/Ctrl+E shortcut", () => {
   const html = layout(pageView());
   assert.match(html, /href="\/_edit\/kb25\/notes" data-edit-link/);
-  // The shortcut script targets the edit link and binds the E key.
   assert.match(html, /querySelector\("\[data-edit-link\]"\)/);
   assert.match(html, /key\.toLowerCase\(\) !== "e"/);
 });
@@ -624,7 +624,6 @@ test("folderLayout lists children and offers create/rename, but no Edit/Download
       ],
     })
   );
-  // Contents listing with links to each child.
   assert.match(html, /href="\/kb25\/box\/sub">Sub<\/a>/);
   assert.match(html, /href="\/kb25\/box\/note">Note<\/a>/);
   // Create-inside + rename controls, both opening the folder dialog.
@@ -667,7 +666,6 @@ test("TODO #1: each space card carries a ⋯ menu with Rename, Archive, Delete",
     html,
     /action="\/_rename-space">[\s\S]*?name="key"[^>]*value="kb25"[\s\S]*?name="title"[^>]*value="KB25"/
   );
-  // Archive the whole space.
   assert.match(
     html,
     /action="\/_archive-space">[\s\S]*?value="kb25"[\s\S]*?<button type="submit">Archive<\/button>/
@@ -714,7 +712,6 @@ test("TODO #1: confirmDelete renders a scary confirmation posting to _delete-spa
     html,
     /action="\/_delete-space\/kb25">[\s\S]*?<button class="button danger" type="submit">Delete space<\/button>/
   );
-  // Cancel bails back to the grid.
   assert.match(html, /href="\/">Cancel<\/a>/);
 });
 
@@ -2020,7 +2017,6 @@ test("feedback #33: a page with a diagram gets the viewer that opens it large", 
   assert.match(script, /stage\.setPointerCapture\(event\.pointerId\);/);
   assert.match(html, /\.mermaid-frame > pre\.mermaid:not\(\[data-processed\]\) \+ \.diagram-expand\{display:none\}/);
 
-  // No diagram, no viewer.
   const plain = layout(pageView());
   assert.doesNotMatch(plain, /data-diagram-viewer/);
   assert.doesNotMatch(plain, /data-diagram-expand-template/);
@@ -2055,7 +2051,6 @@ const IMAGE_PAGE = '<p>Before.</p>\n<p><img src="/kb25/_assets/plot.png" alt="A 
 test("feedback #79: a page's image opens large in the diagram viewer, to zoom and drag about", () => {
   const html = layout(pageView({ contentHtml: IMAGE_PAGE }));
   assert.match(html, /<dialog class="diagram-viewer" data-diagram-viewer tabindex="-1" aria-label="Diagram">/);
-  // Without a diagram, no Mermaid.
   assert.doesNotMatch(html, /\/_vendor\/mermaid\/mermaid\.min\.js/);
 
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
@@ -2076,7 +2071,6 @@ test("feedback #79: a page's image opens large in the diagram viewer, to zoom an
   assert.match(html, /\.prose img\[data-image-open\]\{cursor:zoom-in\}/);
   assert.match(html, /:root\[data-theme="dark"\] :is\(\.prose,\.diagram-viewer-canvas\) img\{background:#f0f3f6/);
 
-  // No image and no diagram, no viewer.
   assert.doesNotMatch(layout(pageView()), /data-diagram-viewer/);
 });
 
@@ -2298,6 +2292,92 @@ test("feedback #129: a page Back puts back wears the theme picked since, not the
   assert.equal(drawn, 1);
 });
 
+/** Runs the <head> theme script on a page with what `saved` holds in localStorage. */
+function themeRig(saved: Record<string, string>) {
+  const head = layout(pageView()).split("</head>")[0];
+  const script = [...head.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('"kb:theme"'));
+  assert.ok(script, "the theme script is in <head>");
+  const store = new Map(Object.entries(saved));
+  const root = { dataset: {} as Record<string, string> };
+  const onDocument = new Map<string, (event: { target: unknown }) => void>();
+  const onWindow = new Map<string, (event: { persisted: boolean }) => void>();
+  new Function("window", "document", "localStorage", script)(
+    { addEventListener: (type: string, fn: (event: { persisted: boolean }) => void) => onWindow.set(type, fn) },
+    { documentElement: root, addEventListener: (type: string, fn: (event: { target: unknown }) => void) => onDocument.set(type, fn) },
+    { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }
+  );
+  const pick = (value: string, kind = "[data-theme-color]") =>
+    onDocument.get("change")?.({ target: { value, matches: (selector: string) => selector === kind } });
+  return { store, root, pick, back: () => onWindow.get("pageshow")?.({ persisted: true }) };
+}
+
+test("theme color: blue until the reader picks another, which is saved and worn at once", () => {
+  const rig = themeRig({});
+  assert.equal(rig.root.dataset.color, "blue");
+  rig.pick("pink");
+  assert.equal(rig.root.dataset.color, "pink");
+  assert.equal(rig.store.get("kb:color"), "pink");
+  assert.equal(rig.root.dataset.theme, "dark", "light or dark is a choice of its own");
+  rig.pick("light", "[data-theme-choice]");
+  assert.deepEqual({ ...rig.root.dataset }, { theme: "light", color: "pink" });
+  assert.equal(rig.store.get("kb:theme"), "light");
+  assert.equal(themeRig({ "kb:color": "green" }).root.dataset.color, "green");
+  assert.equal(themeRig({ "kb:color": "mauve" }).root.dataset.color, "blue", "a color crescent doesn't have");
+});
+
+test("theme color: a page Back puts back wears the color picked since", () => {
+  const rig = themeRig({ "kb:color": "sky" });
+  rig.store.set("kb:color", "orange");
+  rig.back();
+  assert.equal(rig.root.dataset.color, "orange");
+});
+
+test("theme color: the gear offers light, dark and every color, and each color has a rule for both", () => {
+  const html = layout(pageView());
+  const menu = /<details class="settings-menu"[\s\S]*?<\/details>/.exec(html)?.[0] ?? "";
+  assert.deepEqual([...menu.matchAll(/type="radio" name="theme" value="(\w+)"/g)].map((m) => m[1]), ["light", "dark"]);
+  assert.deepEqual([...menu.matchAll(/type="radio" name="theme-color" value="(\w+)"/g)].map((m) => m[1]), THEME_COLORS);
+  for (const color of THEME_COLORS) {
+    const rule = new RegExp(`\\[data-color="${color}"\\]\\{([^}]*)\\}`).exec(html)?.[1] ?? "";
+    assert.ok(rule.includes(`--light-accent:${accentOf(color, "light").accent};`), color);
+    assert.ok(rule.includes(`--dark-accent:${accentOf(color, "dark").accent};`), color);
+  }
+  // The theme blocks name no color themselves, or it would outlast the choice.
+  assert.match(html, /--accent:var\(--light-accent\); --on-accent:#fff;/);
+  assert.match(html, /--accent:var\(--dark-accent\); --on-accent:#0d1117;/);
+});
+
+test("theme color: links in a page's text stay blue; those of the app's own views take the color", () => {
+  const html = layout(pageView());
+  assert.match(html, /--on-accent:#fff; --link:#2563eb;/);
+  assert.match(html, /--on-accent:#0d1117; --link:#4493f8;/);
+  assert.match(html, /\n:where\(\.prose\) a\{color:var\(--link\)\}\n:where\(\.dash,\.gallery\) a\{color:var\(--accent\)\}/);
+  assert.match(html, /\.wikilink\{border-bottom:1px dotted var\(--link\)\}/);
+});
+
+test("theme color: every accent is readable on the page, on its own tint and under a button's label", () => {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (high + 0.05) / (low + 0.05);
+  };
+  for (const color of THEME_COLORS) {
+    for (const theme of ["light", "dark"] as const) {
+      const { accent, active } = accentOf(color, theme);
+      // The page and a primary button's label are the same color in each theme.
+      assert.ok(contrast(accent, theme === "light" ? "#ffffff" : "#0d1117") >= 4.5, `${theme} ${color} on the page`);
+      // Blue, as it always was, is a hair under 4.5 here.
+      assert.ok(contrast(accent, active) >= 4.45, `${theme} ${color} on its tint`);
+    }
+  }
+});
+
 test("headings get a scroll margin, and smooth scrolling stays off", () => {
   const html = layout(pageView());
   assert.match(html, /\.prose :is\(h1,h2,h3,h4,h5,h6\)\{scroll-margin-top:28px\}/);
@@ -2498,7 +2578,7 @@ test("views: the corner holds its tools, and no Log out, since there is no sign-
   const html = spacesLayout({ siteTitle: "KB", spaces: [] } as SpacesView);
   assert.match(html, /class="session-corner"/);
   assert.match(html, /data-help-open/);
-  assert.match(html, /data-theme-toggle/);
+  assert.match(html, /data-settings-menu/);
   assert.doesNotMatch(html, /\/_logout|Log out/);
 });
 
@@ -3600,7 +3680,6 @@ test("manage labels: a create form, then one row per label with rename, colour a
   assert.match(draft, /action="\/_labels\/update"/);
   assert.match(draft, /<input type="hidden" name="name" value="Draft" \/>/);
   assert.match(draft, /<input type="text" name="newName" value="Draft"/);
-  // The current colour is the checked swatch.
   assert.match(draft, /name="newColor" value="yellow" checked/);
   assert.equal(draft.match(/ checked/g)?.length, 1);
   assert.match(draft, /<button type="button" class="button danger label-delete" data-label-delete data-label-name="Draft" data-label-pages="2 pages">Delete<\/button>/);
@@ -3628,7 +3707,6 @@ test("feedback #36: a label's Delete asks in a dialog, which then deletes it", (
   assert.match(script, /text\.textContent =/);
   assert.match(script, /confirmDelete\.showModal\(\);/);
 
-  // No labels, nothing to delete.
   assert.doesNotMatch(labelsDashboardLayout(labelsView({ known: [] })), /<dialog class="label-dialog label-delete-dialog"/);
 });
 

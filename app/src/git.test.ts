@@ -118,7 +118,6 @@ test("commitMovedPaths still commits real file moves alongside a space-root no-o
   }
 });
 
-/** Run `fn` with some env vars overridden, restoring the originals afterwards. */
 async function withEnv(overrides: Record<string, string>, fn: () => Promise<void>) {
   const saved = Object.fromEntries(Object.keys(overrides).map((k) => [k, process.env[k]]));
   Object.assign(process.env, overrides);

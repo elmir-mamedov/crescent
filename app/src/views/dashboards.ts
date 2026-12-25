@@ -22,7 +22,6 @@ export interface DashboardView {
   tree: PageNode[];
   labelSet?: LabelDef[];
   titles: Map<string, string>;
-  /** Display name of the space being reported on. */
   spaceTitle: string;
   /** Task notes in this space, already grouped per page. */
   groups: NotePageGroup[];
@@ -148,7 +147,6 @@ function sectionTrail(slug: string, titles: Map<string, string>): string {
   return trail.join(" / ");
 }
 
-/** One statistic, big number over a label. */
 function statCard(value: string, label: string): string {
   return `<div class="stat-card">
       <span class="stat-value">${escapeHtml(value)}</span>

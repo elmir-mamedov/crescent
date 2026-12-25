@@ -56,7 +56,6 @@ export interface SpaceInstructions {
   truncated: boolean;
 }
 
-/** The slug of a space's instructions file. */
 export function instructionsSlug(spaceKey: string): string {
   return `${spaceKey}/${INSTRUCTIONS_LEAF}`;
 }
@@ -119,7 +118,6 @@ export async function hasSpaceInstructions(
 export interface EnsureInstructionsResult {
   slug: string;
   fsPath: string;
-  /** True when this call created the file; false when it already existed. */
   created: boolean;
   /** Paths a caller should commit. Empty when nothing was written. */
   changedFsPaths: string[];
@@ -320,7 +318,6 @@ export interface InstructionsReminder {
 /** What rides along on a space-scoped result: the text, or a pointer to it. */
 export type InstructionsBlock = InstructionsPayload | InstructionsReminder;
 
-/** Narrowing helper, so a caller can tell which of the two it received. */
 export function isReminder(block: InstructionsBlock): block is InstructionsReminder {
   return "unchanged" in block;
 }

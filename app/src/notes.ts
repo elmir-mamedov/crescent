@@ -230,7 +230,6 @@ function scanNotes(body: string): ScannedNote[] {
   return found;
 }
 
-/** Every note on a page, in document order. */
 export function parseNotes(body: string): Note[] {
   return scanNotes(body).map((s) => s.note);
 }

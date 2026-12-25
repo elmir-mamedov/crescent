@@ -17,7 +17,6 @@ import { silentLog, type Log } from "./log.js";
  * every server, and a cursor from an earlier one replays nothing.
  */
 
-/** One batch of changes as a page receives it. */
 export interface ChangeBatch {
   cursor: string;
   /** The slugs that changed, or null when the feed cannot say which. */

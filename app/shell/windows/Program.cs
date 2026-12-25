@@ -243,7 +243,6 @@ namespace KB25
             base.SetVisibleCore(value);
         }
 
-        /// <summary>Hand over from the loading window to this one.</summary>
         void Reveal()
         {
             if (revealed || IsDisposed) return;

@@ -1,4 +1,5 @@
 import { LABEL_COLORS, type LabelColor } from "../labels.js";
+import { THEME_COLOR_RULES } from "./theme.js";
 
 /**
  * The viewer's one stylesheet, inlined into every page's <head> (head.ts), and
@@ -44,14 +45,14 @@ const LABEL_COLOR_RULES = LABEL_COLORS.map(
 const DARK_TOKENS = `
   color-scheme:dark;
   --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --line:#30363d;
-  --accent:#4493f8; --on-accent:#0d1117; --sidebar:#0b0e14; --code-bg:#161b22;
-  --fresh-glow:rgba(68,147,248,.6);
+  --accent:var(--dark-accent); --on-accent:#0d1117; --link:#4493f8; --sidebar:#0b0e14; --code-bg:#161b22;
+  --fresh-glow:color-mix(in srgb, var(--accent) 60%, transparent);
   --fg-secondary:#c9d1d9;
   --surface:#161b22; --surface-hover:#21262d; --surface-hover-2:#21262d;
   --tabs-bg:rgba(11,14,20,.84); --tab-hover-bg:rgba(240,246,252,.06); --tab-open-bg:#1c2129;
   --tab-open-shadow:0 0 0 1px rgba(240,246,252,.09), 0 1px 3px rgba(0,0,0,.45);
-  --active-bg:#1f2d44; --selected-bg:#253a5e;
-  /* A corner button that is on (the chat open, or the page it opens): no blue,
+  --active-bg:var(--dark-active); --selected-bg:var(--dark-selected);
+  /* A corner button that is on (the chat open, or the page it opens): no accent,
      which shouts on a dark page, but a raised key, lighter than a hover, with
      a brighter edge and its icon in full white. */
   --corner-on-bg:linear-gradient(180deg, #343b45, #2b313a);
@@ -67,8 +68,8 @@ const DARK_TOKENS = `
   --highlight-pin:#e2e800; --highlight-border:#6f7400;
   --agent-bg:#5c0f36; --agent-bg-strong:#7a1548; --agent-fg:#ffc9e6;
   --agent-pin:#ff2d87; --agent-border:#a31e5e;
-  --focus-ring:#388bfd; --focus-ring-soft:#1f6feb;
-  --sidebar-fade:rgba(11,14,20,0); --surface-hover-fade:rgba(33,38,45,0); --active-fade:rgba(31,45,68,0);
+  --focus-ring:var(--dark-ring); --focus-ring-soft:var(--dark-ring-soft);
+  --sidebar-fade:rgba(11,14,20,0); --surface-hover-fade:rgba(33,38,45,0);
   --shadow-sm:0 2px 8px rgba(0,0,0,.5);
   --shadow-md:0 2px 8px rgba(0,0,0,.6);
   --shadow-lg:0 8px 30px rgba(0,0,0,.7);
@@ -90,15 +91,15 @@ const DARK_TOKENS = `
 const LIGHT_TOKENS = `
   color-scheme:light;
   --bg:#fff; --fg:#1f2328; --muted:#6b7280; --line:#e5e7eb;
-  --accent:#2563eb; --on-accent:#fff; --sidebar:#f7f8fa; --code-bg:#f6f8fa;
+  --accent:var(--light-accent); --on-accent:#fff; --link:#2563eb; --sidebar:#f7f8fa; --code-bg:#f6f8fa;
   /* The halo around a fresh page's dot in the sidebar: the accent, softened. */
-  --fresh-glow:rgba(37,99,235,.55);
+  --fresh-glow:color-mix(in srgb, var(--accent) 55%, transparent);
   --fg-secondary:#374151;
   --surface:#fff; --surface-hover:#eef0f3; --surface-hover-2:#f7f8fa;
   --tabs-bg:rgba(247,248,250,.86); --tab-hover-bg:rgba(15,23,42,.05); --tab-open-bg:#fff;
   --tab-open-shadow:0 0 0 1px rgba(15,23,42,.07), 0 1px 2px rgba(15,23,42,.08), 0 2px 6px rgba(15,23,42,.04);
-  --active-bg:#e7efff; --selected-bg:#dbeafe;
-  --corner-on-bg:#e7efff; --corner-on-border:#2563eb; --corner-on-fg:#2563eb; --corner-on-shadow:none;
+  --active-bg:var(--light-active); --selected-bg:var(--light-selected);
+  --corner-on-bg:var(--active-bg); --corner-on-border:var(--accent); --corner-on-fg:var(--accent); --corner-on-shadow:none;
   /* The glow around the heading a section link led to, in --success-fg. */
   --section-flash-glow:rgba(22,101,52,.2);
   --mark-bg:#fde68a; --mark-bg-strong:#fcd34d; --mark-fg:#713f12;
@@ -122,8 +123,8 @@ const LIGHT_TOKENS = `
      whose pin needs no per-theme value: this reads on white and on black. */
   --agent-bg:#ffc9e6; --agent-bg-strong:#ffa8d6; --agent-fg:#6b0038;
   --agent-pin:#ff2d87; --agent-border:#ff8ec9;
-  --focus-ring:#93c5fd; --focus-ring-soft:#bfdbfe;
-  --sidebar-fade:rgba(247,248,250,0); --surface-hover-fade:rgba(238,240,243,0); --active-fade:rgba(231,239,255,0);
+  --focus-ring:var(--light-ring); --focus-ring-soft:var(--light-ring-soft);
+  --sidebar-fade:rgba(247,248,250,0); --surface-hover-fade:rgba(238,240,243,0);
   --shadow-sm:0 2px 8px rgba(0,0,0,.08);
   --shadow-md:0 2px 8px rgba(0,0,0,.12);
   --shadow-lg:0 8px 30px rgba(0,0,0,.18);
@@ -143,7 +144,8 @@ const LIGHT_TOKENS = `
 
 /**
  * A theme's colours by name, `bg` for `--bg`, for what is drawn in crescent's
- * colours outside this stylesheet: a widget's frame (views/widgets.ts).
+ * colours outside this stylesheet: a widget's frame (views/widgets.ts). The
+ * accent is a reference here, since it is the reader's choice (theme.ts).
  */
 export function themeColors(theme: "light" | "dark"): Record<string, string> {
   const tokens = (theme === "dark" ? DARK_TOKENS : LIGHT_TOKENS).replace(/\/\*[\s\S]*?\*\//g, "");
@@ -153,6 +155,7 @@ export function themeColors(theme: "light" | "dark"): Record<string, string> {
 }
 
 export const STYLES = `
+${THEME_COLOR_RULES}
 :root{
   --maxw:1216px;
   /* The tab strip's height: the corner's 34px tools with 12px above and below. */
@@ -176,6 +179,11 @@ body{
 }
 a{color:var(--accent); text-decoration:none}
 a:hover{text-decoration:underline}
+/* A link in a page's text, or a chat reply's, is blue whatever the theme's
+   color. A dashboard and the gallery are drawn in .prose too, but are part of
+   the app. :where() leaves the classes that color a link of their own the say. */
+:where(.prose) a{color:var(--link)}
+:where(.dash,.gallery) a{color:var(--accent)}
 .sidebar{
   width:300px; flex:0 0 300px; background:var(--sidebar);
   border-right:1px solid var(--line); padding:20px 16px; position:sticky; top:0;
@@ -391,7 +399,7 @@ body.dragging-page .space-current{
   background:linear-gradient(to right, var(--surface-hover-fade) 0, var(--surface-hover) 18px);
 }
 .tree-row:has(>a.active) .tree-menu summary{
-  background:linear-gradient(to right, var(--active-fade) 0, var(--active-bg) 18px);
+  background:linear-gradient(to right, transparent 0, var(--active-bg) 18px);
 }
 .tree-menu-pop,.download-menu-pop{
   position:absolute; right:0; top:100%; z-index:10; min-width:150px;
@@ -475,22 +483,45 @@ body.dragging-page .space-current{
 .confirm-actions{display:flex; gap:8px; align-items:center; margin-top:16px}
 .session-corner{position:fixed; top:12px; right:16px; z-index:50;
   display:flex; align-items:center; gap:8px}
-/* The corner's two icon buttons share one box; only the theme toggle swaps its
-   glyph, so the rules below it stay on that class alone. */
-.theme-toggle,.sidebar-show,.chat-button,.gallery-button,.dash-button,.instructions-button,.feedback-button,.quit-button{
+/* The corner's icon buttons share one box. */
+.settings-menu>summary,.sidebar-show,.chat-button,.gallery-button,.dash-button,.instructions-button,.feedback-button,.quit-button{
   display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto;
   width:34px; height:34px; padding:0; border:1px solid var(--line); border-radius:6px;
   background:var(--surface); color:var(--fg-secondary); cursor:pointer;
 }
-.theme-toggle:hover,.sidebar-show:hover,.chat-button:hover,.gallery-button:hover,.dash-button:hover,.instructions-button:hover,.feedback-button:hover,.quit-button:hover{background:var(--surface-hover-2); color:var(--fg)}
-.sidebar-show svg,.chat-button svg,.gallery-button svg,.dash-button svg,.instructions-button svg,.feedback-button svg,.quit-button svg{display:block}
+.settings-menu>summary:hover,.settings-menu[open]>summary,.sidebar-show:hover,.chat-button:hover,.gallery-button:hover,.dash-button:hover,.instructions-button:hover,.feedback-button:hover,.quit-button:hover{background:var(--surface-hover-2); color:var(--fg)}
+.settings-menu svg,.sidebar-show svg,.chat-button svg,.gallery-button svg,.dash-button svg,.instructions-button svg,.feedback-button svg,.quit-button svg{display:block}
 .chat-button[aria-expanded="true"],.gallery-button[aria-current],.instructions-button[aria-current],.dash-button[aria-current]{
   background:var(--corner-on-bg); border-color:var(--corner-on-border); color:var(--corner-on-fg); box-shadow:var(--corner-on-shadow);
 }
-.theme-toggle .theme-icon{display:block}
-.theme-toggle .icon-moon{display:none}
-:root[data-theme="dark"] .theme-toggle .icon-sun{display:none}
-:root[data-theme="dark"] .theme-toggle .icon-moon{display:block}
+/* The gear's menu (views/theme.ts): Light or Dark, and a dot per colour. */
+.settings-menu{position:relative; flex:0 0 auto}
+.settings-menu>summary{list-style:none}
+.settings-menu>summary::-webkit-details-marker{display:none}
+.settings-menu>summary::marker{content:""}
+.settings-menu>summary:focus-visible{outline:2px solid var(--focus-ring); outline-offset:1px}
+.settings-menu-pop{
+  position:absolute; top:calc(100% + 6px); right:0; display:grid; gap:16px; width:188px; padding:14px;
+  border:1px solid var(--line); border-radius:8px; background:var(--surface); box-shadow:var(--shadow-lg);
+}
+.settings-menu fieldset{min-width:0; margin:0; padding:0; border:0}
+.settings-menu legend{margin:0 0 8px; padding:0; color:var(--muted); font-size:12px; font-weight:600; line-height:1.3}
+.theme-choices{display:grid; grid-template-columns:1fr 1fr; gap:2px; padding:2px; border:1px solid var(--line); border-radius:8px}
+.theme-choice{
+  position:relative; display:flex; align-items:center; justify-content:center; gap:6px; height:28px;
+  border-radius:6px; color:var(--muted); font-size:13px; font-weight:600; cursor:pointer;
+}
+.theme-choice:hover{color:var(--fg)}
+.theme-choice:has(input:checked){background:var(--active-bg); color:var(--accent)}
+.theme-choice:has(input:focus-visible){outline:2px solid var(--focus-ring); outline-offset:1px}
+.theme-choice input,.color-swatch input{position:absolute; inset:0; margin:0; opacity:0; cursor:pointer}
+.color-choices{display:grid; grid-template-columns:repeat(4,22px); justify-content:space-between; gap:14px 0; padding:4px}
+.color-swatch{position:relative; display:block; cursor:pointer}
+/* In the dark theme's accent whichever theme is on: the light one's is dark
+   enough to read as a link on white, which makes a dot of yellow brown. */
+.color-dot{display:block; width:22px; height:22px; border-radius:50%; background:var(--dark-accent)}
+.color-swatch input:checked + .color-dot{box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--fg)}
+.color-swatch input:focus-visible + .color-dot{outline:2px solid var(--focus-ring); outline-offset:5px}
 /* Hide sidebar ends the sidebar's top row; Show sidebar, in the corner, is
    there only while the sidebar is hidden, and only on a view that has one
    (SIDEBAR_STATE_SCRIPT puts sidebar-hidden on the root). */
@@ -944,7 +975,7 @@ html.has-find.has-tabs .toc{padding-top:58px}
 .prose figure.widget figcaption{margin-top:6px; color:var(--muted); font-size:14px}
 /* Where a widget stood that tried to open another page (WIDGETS_SCRIPT). */
 .prose .widget-left{margin:0; padding:10px 12px; border:1px dashed var(--line); border-radius:6px; color:var(--muted); font-size:14px}
-.wikilink{border-bottom:1px dotted var(--accent)}
+.wikilink{border-bottom:1px dotted var(--link)}
 /* A link into the archive, and the "(archived)" after it (markArchivedLinks in
    markdown.ts), drawn here so that it stays out of the text a note quotes. */
 .prose .archived-mark::after{content:"(archived)"; margin-left:.3em; color:var(--muted); font-size:.85em}

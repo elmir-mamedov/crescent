@@ -24,7 +24,6 @@ test("```mermaid fences render as a Mermaid container, not a code block", () => 
   // whether to ship the Mermaid loader.
   assert.match(html, /<pre[^>]* class="mermaid">/);
   assert.match(html, /flowchart LR/);
-  // Not a highlighted code block.
   assert.doesNotMatch(html, /language-mermaid/);
   assert.doesNotMatch(html, /<code/);
 });

@@ -151,7 +151,6 @@ export function serverUrl(p) {
   return `http://localhost:${readEnvFile(p.envFile).PORT || "4000"}`;
 }
 
-/** Whether anything answers HTTP at `url`. */
 export async function isUp(url) {
   try {
     await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(1000) });
@@ -254,7 +253,6 @@ export async function startServer(p, url, { timeoutMs = 20_000, up = isUp } = {}
   return { ok: true, ms: Date.now() - started };
 }
 
-/** Stop the server the launcher started, if it is still running. */
 export async function stopServer(p) {
   let pid;
   try {
@@ -272,7 +270,6 @@ export async function stopServer(p) {
   fs.rmSync(p.pidFile, { force: true });
 }
 
-/** Open `url` in the default browser. */
 export function openUrl(url) {
   const [cmd, args] = isMac
     ? ["open", [url]]
@@ -299,7 +296,6 @@ export function alertUser(message) {
   } catch {}
 }
 
-/** Single-quote a value for PowerShell. */
 export function psQuote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
@@ -309,7 +305,6 @@ export function psEncode(script) {
   return Buffer.from(script, "utf16le").toString("base64");
 }
 
-/** Run a PowerShell script, wait for it, and return what it printed. */
 export function powershell(script) {
   return execFileSync(
     "powershell.exe",
@@ -318,7 +313,6 @@ export function powershell(script) {
   );
 }
 
-/** Shorten a path under the home folder to ~/… for display. */
 export function tildify(p) {
   const home = os.homedir();
   return p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p;

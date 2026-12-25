@@ -119,7 +119,6 @@ async function until(check, what, ms = 30_000) {
 const windowExe = isWindows
   ? path.join(home, "shell", fs.readFileSync(path.join(home, "app", "VERSION"), "utf8").trim(), "KB25.exe")
   : null;
-/** Open the window and return its pid once it runs. */
 async function openWindow() {
   if (isWindows) {
     const child = spawn(windowExe, [], { detached: true, stdio: "ignore" });

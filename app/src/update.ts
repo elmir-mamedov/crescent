@@ -77,7 +77,6 @@ export function findInstall(
 const VERSION = /^\d+\.\d+\.\d+$/;
 const isVersion = (value: unknown): value is string => typeof value === "string" && VERSION.test(value);
 
-/** Order two x.y.z versions numerically: negative, zero or positive. */
 export function compareVersions(a: string, b: string): number {
   const parts = (v: string) =>
     v.trim().replace(/^v/, "").split(".").map((part) => Number.parseInt(part, 10) || 0);

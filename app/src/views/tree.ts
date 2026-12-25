@@ -92,7 +92,6 @@ export function renderTree(
   return `<ul>${items}${dropLine("")}</ul>`;
 }
 
-/** Whether `slug` is `node` itself or one of its descendants. */
 function containsSlug(node: PageNode, slug: string): boolean {
   return node.slug === slug || node.children.some((c) => containsSlug(c, slug));
 }

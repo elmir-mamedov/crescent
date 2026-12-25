@@ -242,7 +242,6 @@ export function knownLabels(set: readonly LabelDef[], nodes: readonly PageNode[]
   return [...known, ...orphans];
 }
 
-/** True when the page carries every one of the given label keys. */
 export function hasAllLabels(node: PageNode, keys: readonly string[]): boolean {
   const own = new Set((node.labels ?? []).map(labelKey));
   return keys.every((key) => own.has(key));
@@ -276,7 +275,6 @@ export interface LabelMutation {
   name: string;
 }
 
-/** Add a label to a space's palette. */
 export function createLabel(
   content: Content,
   space: string,

@@ -87,7 +87,6 @@ function navList(page: SitePage, current: string): string {
   return `<li>${link}${below}</li>`;
 }
 
-/** One page of the site, whole. */
 export function sitePage(v: {
   site: SitePage;
   page: SitePage;

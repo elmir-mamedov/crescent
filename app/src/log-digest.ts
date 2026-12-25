@@ -321,7 +321,6 @@ function lastIndex<T>(items: T[], matches: (item: T) => boolean): number {
   return -1;
 }
 
-/** A log's non-empty lines. */
 function lines(text: string | null): string[] {
   return text ? text.split(/\r?\n/).filter((line) => line.trim()) : [];
 }
